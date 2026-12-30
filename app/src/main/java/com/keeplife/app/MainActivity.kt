@@ -16,6 +16,7 @@ import android.os.Bundle
 import android.net.Uri
 import android.media.MediaRecorder
 import android.media.MediaPlayer
+import android.graphics.BitmapFactory
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -25,6 +26,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
@@ -35,6 +37,8 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -369,6 +373,18 @@ private fun weekContains(date:String, reference:String):Boolean {
 private data class GlobalHoliday(val date:String,val localName:String,val name:String,val countryCode:String)
 private val holidayCountries = listOf("ID","US","GB","JP","SG","MY","TH","AU","CA","DE","FR","IN","BR","KR","CN","NZ","PH","IT","ES","NL","SA","AE")
 
+private fun fetchAvailableCountries(callback:(List<String>)->Unit) {
+    Thread {
+        try {
+            val connection=(URL("https://date.nager.at/api/v3/AvailableCountries").openConnection() as HttpURLConnection).apply { connectTimeout=12000;readTimeout=12000 }
+            val array=JSONArray(connection.inputStream.bufferedReader().use{it.readText()})
+            val codes=(0 until array.length()).map { array.getJSONObject(it).optString("countryCode") }.filter{it.length==2}.distinct().sorted()
+            connection.disconnect()
+            android.os.Handler(android.os.Looper.getMainLooper()).post { callback(codes) }
+        } catch(_:Exception) {}
+    }.start()
+}
+
 private fun fetchGlobalHolidays(country:String, year:Int, callback:(List<GlobalHoliday>,String?)->Unit) {
     Thread {
         var connection: HttpURLConnection? = null
@@ -391,13 +407,13 @@ private fun GlobalCalendarEvents() {
     var error by remember { mutableStateOf<String?>(null) }
     val year=Calendar.getInstance().get(Calendar.YEAR)
     fun sync() { loading=true;error=null;fetchGlobalHolidays(country,year) { data,err->holidays=data;error=err;loading=false } }
-    LaunchedEffect(country,year) { sync() }
+    LaunchedEffect(Unit) { fetchAvailableCountries { if(it.isNotEmpty()) countryOptions=it } }\n    LaunchedEffect(country,year) { sync() }
     Column(Modifier.fillMaxWidth().padding(12.dp)) {
         Text("Kalender global · $year",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
         Text("Hari libur nasional berdasarkan negara.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
         ExposedDropdownMenuBox(expanded=expanded,onExpandedChange={expanded=!expanded}) {
             OutlinedTextField(country,{country=it},readOnly=true,label={Text("Negara (kode ISO)")},trailingIcon={ExposedDropdownMenuDefaults.TrailingIcon(expanded)},modifier=Modifier.menuAnchor().fillMaxWidth())
-            ExposedDropdownMenu(expanded=expanded,onDismissRequest={expanded=false}) { holidayCountries.forEach { code->DropdownMenuItem(text={Text(code)},onClick={country=code;expanded=false}) } }
+            ExposedDropdownMenu(expanded=expanded,onDismissRequest={expanded=false}) { countryOptions.forEach { code->DropdownMenuItem(text={Text(code)},onClick={country=code;expanded=false}) } }
         }
         Row(verticalAlignment=Alignment.CenterVertically) {
             Button(onClick={sync()},enabled=!loading) { Icon(Icons.Outlined.Sync,null);Spacer(Modifier.width(5.dp));Text("Sinkronkan") }
@@ -455,7 +471,7 @@ private fun JournalScreen(entries:List<Entry>,onEdit:(Entry)->Unit,onDelete:(Ent
                     if(e.kind=="voice") {
                         OutlinedButton(onClick={try { val p=MediaPlayer();p.setDataSource(e.body);p.setOnCompletionListener{it.release()};p.prepare();p.start() } catch(_:Exception){android.widget.Toast.makeText(context,"Audio tidak dapat diputar",android.widget.Toast.LENGTH_SHORT).show()}) { Icon(Icons.Outlined.PlayArrow,null);Text("Putar rekaman") }
                     }
-                    if(e.kind=="photo") Text("Foto disimpan secara lokal di aplikasi.")
+                    if(e.kind=="photo") {\n                        val bitmap=remember(e.body) { BitmapFactory.decodeFile(e.body)?.asImageBitmap() }\n                        if(bitmap!=null) Image(bitmap=bitmap,contentDescription=e.title,modifier=Modifier.fillMaxWidth().height(190.dp),contentScale=ContentScale.Crop)\n                        else Text("File foto tidak ditemukan di penyimpanan aplikasi.")\n                    }
                 } }
             }
         }
