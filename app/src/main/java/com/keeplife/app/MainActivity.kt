@@ -188,9 +188,9 @@ private fun KeepLifeRoot(db: KeepDb) {
                             "Minggu"->weekContains(it.due)
                             else->it.due.startsWith(today().take(7))
                         }}
-                        EntryList(dayEntries,{editing=it;showEditor=true},{e,done->{db.save(e.copy(done=done));refresh()},{db.delete(it.id);refresh()})
+                        EntryList(dayEntries,{editing=it;addingKind=it.kind;showEditor=true},{ e, done -> db.save(e.copy(done=done)); refresh() },{ e -> db.delete(e.id); refresh() })
                     }
-                    3 -> EntryList(filtered,{editing=it;showEditor=true},{e,done->{db.save(e.copy(done=done));refresh()},{db.delete(it.id);refresh()})
+                    3 -> EntryList(filtered,{editing=it;addingKind=it.kind;showEditor=true},{ e, done -> db.save(e.copy(done=done)); refresh() },{ e -> db.delete(e.id); refresh() })
                     4 -> EntryList(filtered,{editing=it;showEditor=true},{e,done->{db.save(e.copy(done=done));refresh()},{db.delete(it.id);refresh()})
                 }
                 if(tab==0) Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -262,6 +262,7 @@ private fun EntryList(entries: List<Entry>, onEdit:(Entry)->Unit, onToggle:(Entr
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun EntryEditor(existing: Entry?, kind: String, onCancel:()->Unit, onSave:(Entry)->Unit) {
+    val type=existing?.kind ?: kind
     var title by remember(existing) { mutableStateOf(existing?.title ?: "") }
     var body by remember(existing) { mutableStateOf(existing?.body ?: "") }
     var due by remember(existing) { mutableStateOf(existing?.due ?: if(kind=="task" || kind=="important") today() else "") }
@@ -273,9 +274,9 @@ private fun EntryEditor(existing: Entry?, kind: String, onCancel:()->Unit, onSav
     AlertDialog(onDismissRequest=onCancel,title={Text(if(existing==null) "Tambah $label" else "Edit $label")},text={
         Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(title,{title=it},label={Text("Judul")},singleLine=true)
-            OutlinedTextField(body,{body=it},label={Text(if(kind=="note") "Isi catatan / checklist" else "Deskripsi (opsional)")},minLines=2)
-            if(kind=="task" || kind=="important" || kind=="goal") OutlinedTextField(due,{due=it},label={Text("Tanggal (YYYY-MM-DD)")},singleLine=true)
-            if(kind=="task") {
+            OutlinedTextField(body,{body=it},label={Text(if(type=="note") "Isi catatan / checklist" else "Deskripsi (opsional)")},minLines=2)
+            if(type=="task" || type=="important" || type=="goal") OutlinedTextField(due,{due=it},label={Text("Tanggal (YYYY-MM-DD)")},singleLine=true)
+            if(type=="task") {
                 Text("Prioritas")
                 Row { (1..3).forEach { p->FilterChip(selected=priority==p,onClick={priority=p},label={Text(when(p){1->"Rendah";2->"Normal";else->"Tinggi")})},modifier=Modifier.padding(end=4.dp)) } }
                 var expanded by remember { mutableStateOf(false) }
@@ -287,9 +288,9 @@ private fun EntryEditor(existing: Entry?, kind: String, onCancel:()->Unit, onSav
                 }
                 Row(verticalAlignment=Alignment.CenterVertically) { Checkbox(reminder,{reminder=it});Text("Ingatkan pukul 09.00 pada tanggal tersebut") }
             }
-            if(kind=="habit") Row(verticalAlignment=Alignment.CenterVertically) { Checkbox(done,{done=it});Text("Tandai selesai hari ini") }
+            if(type=="habit") Row(verticalAlignment=Alignment.CenterVertically) { Checkbox(done,{done=it});Text("Tandai selesai hari ini") }
         }
-    },confirmButton={TextButton(enabled=title.isNotBlank(),onClick={onSave(Entry(existing?.id ?: 0,existing?.kind ?: kind,title.trim(),body.trim(),due.trim(),priority,done,repeat,reminder))}){Text("Simpan")}},dismissButton={TextButton(onClick=onCancel){Text("Batal")}})
+    },confirmButton={TextButton(enabled=title.isNotBlank(),onClick={onSave(Entry(existing?.id ?: 0,type,title.trim(),body.trim(),due.trim(),priority,done,repeat,reminder))}){Text("Simpan")}},dismissButton={TextButton(onClick=onCancel){Text("Batal")}})
 }
 
 private fun nextDate(date:String, repeat:String):String {
