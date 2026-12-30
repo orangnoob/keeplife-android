@@ -33,6 +33,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -371,13 +372,15 @@ private fun KeepLifeRoot(db: KeepDb) {
                             }
                             when(librarySection) {
                                 "Calendar" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                                    CalendarMonthView(
+                                        entries=filtered.filter { it.kind in listOf("task","goal","important") },
+                                        selectedDate=calendarDate,
+                                        onDateSelected={calendarDate=it},
+                                        onEdit={editing=it;addingKind=it.kind;showEditor=true},
+                                        onToggle={e,done->db.save(e.copy(done=done));refresh()},
+                                        onDelete={e->cancelReminder(context,e);db.delete(e.id);refresh()}
+                                    )
                                     GlobalCalendarEvents()
-                                    OutlinedTextField(calendarDate,{calendarDate=it},Modifier.fillMaxWidth().padding(horizontal=12.dp),label={Text("Tanggal acuan (YYYY-MM-DD)")},singleLine=true)
-                                    Row(Modifier.fillMaxWidth().padding(horizontal=12.dp),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                                        listOf("Hari","Minggu","Bulan").forEach { m->FilterChip(selected=calendarMode==m,onClick={calendarMode=m},label={Text(m)}) }
-                                    }
-                                    val dayEntries=filtered.filter { it.due.isNotBlank() && when(calendarMode) {"Hari"->it.due==calendarDate;"Minggu"->weekContains(it.due,calendarDate);else->it.due.startsWith(calendarDate.take(7))} }
-                                    EntryList(dayEntries,{editing=it;addingKind=it.kind;showEditor=true},{e,done->db.save(e.copy(done=done));refresh()},{e->cancelReminder(context,e);db.delete(e.id);refresh()})
                                 }
                                 "Journal" -> JournalScreen(entries.filter { it.kind=="journal" || it.kind=="voice" || it.kind=="photo" },onEdit={editing=it;addingKind=it.kind;showEditor=true},onDelete={db.delete(it.id);refresh()},onSaveMedia={kind,title,path->db.save(Entry(kind=kind,title=title,body=path,due=today()));refresh()})
                                 else -> {
@@ -518,6 +521,85 @@ private fun habitStreakStats(dates:Set<String>,frequency:String,weeklyTarget:Int
         if(run>best) best=run
     }
     return current to best
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CalendarMonthView(
+    entries:List<Entry>,
+    selectedDate:String,
+    onDateSelected:(String)->Unit,
+    onEdit:(Entry)->Unit,
+    onToggle:(Entry,Boolean)->Unit,
+    onDelete:(Entry)->Unit
+) {
+    val context=androidx.compose.ui.platform.LocalContext.current
+    var mode by remember { mutableStateOf("Bulan") }
+    var category by remember { mutableStateOf("Semua") }
+    val parser=remember { SimpleDateFormat("yyyy-MM-dd",Locale.US).apply { isLenient=false } }
+    val selected=remember(selectedDate) { runCatching { parser.parse(selectedDate) }.getOrNull() ?: Date() }
+    val month=Calendar.getInstance().apply { time=selected;set(Calendar.DAY_OF_MONTH,1) }
+    val year=month.get(Calendar.YEAR)
+    val monthIndex=month.get(Calendar.MONTH)
+    val monthTitle=SimpleDateFormat("MMMM yyyy",Locale("id","ID")).format(month.time)
+    val daysInMonth=month.getActualMaximum(Calendar.DAY_OF_MONTH)
+    val offset=(month.get(Calendar.DAY_OF_WEEK)-month.firstDayOfWeek+7)%7
+    val cells=(0 until offset).map { 0 }+(1..daysInMonth).toList()
+    val filteredEntries=entries.filter { category=="Semua" || it.kind==when(category){"Tasks"->"task";"Goals"->"goal";else->"important"} }
+    val dayEvents=filteredEntries.filter { it.due==selectedDate }
+    val weekEvents=filteredEntries.filter { it.due.isNotBlank() && weekContains(it.due,selectedDate) }
+    Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween,modifier=Modifier.fillMaxWidth()) {
+            Text("Kalender agenda",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+            TextButton(onClick={
+                val c=Calendar.getInstance().apply { time=selected }
+                DatePickerDialog(context,{_,y,m,d->onDateSelected(String.format(Locale.US,"%04d-%02d-%02d",y,m+1,d))},year,monthIndex,selected.let { Calendar.getInstance().apply { time=it }.get(Calendar.DAY_OF_MONTH) }).show()
+            }) { Icon(Icons.Outlined.CalendarMonth,null);Text("Pilih tanggal") }
+        }
+        Row(horizontalArrangement=Arrangement.spacedBy(6.dp),modifier=Modifier.fillMaxWidth()) {
+            listOf("Hari","Minggu","Bulan").forEach { item -> FilterChip(selected=mode==item,onClick={mode=item},label={Text(item)}) }
+        }
+        if(mode=="Bulan") {
+            Row(verticalAlignment=Alignment.CenterVertically,modifier=Modifier.fillMaxWidth()) {
+                IconButton(onClick={val c=Calendar.getInstance().apply{time=selected;add(Calendar.MONTH,-1)};onDateSelected(parser.format(c.time))}) { Icon(Icons.Outlined.ChevronLeft,"Bulan sebelumnya") }
+                Text(monthTitle.replaceFirstChar { it.uppercase() },Modifier.weight(1f),fontWeight=FontWeight.SemiBold)
+                IconButton(onClick={val c=Calendar.getInstance().apply{time=selected;add(Calendar.MONTH,1)};onDateSelected(parser.format(c.time))}) { Icon(Icons.Outlined.ChevronRight,"Bulan berikutnya") }
+            }
+            Row(Modifier.fillMaxWidth()) {
+                listOf("Min","Sen","Sel","Rab","Kam","Jum","Sab").forEach { Text(it,Modifier.weight(1f),style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+            cells.chunked(7).forEach { week ->
+                Row(Modifier.fillMaxWidth()) {
+                    week.forEach { day ->
+                        if(day==0) Spacer(Modifier.weight(1f).height(48.dp))
+                        else {
+                            val date=String.format(Locale.US,"%04d-%02d-%02d",year,monthIndex+1,day)
+                            val hasEvents=filteredEntries.any { it.due==date }
+                            val isSelected=date==selectedDate
+                            Column(Modifier.weight(1f).height(48.dp).padding(2.dp).clip(RoundedCornerShape(8.dp)).background(if(isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface).clickable { onDateSelected(date) },horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
+                                Text(day.toString(),color=if(isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,style=MaterialTheme.typography.bodyMedium)
+                                if(hasEvents) Box(Modifier.size(5.dp).clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.primary))
+                            }
+                        }
+                    }
+                    repeat(7-week.size) { Spacer(Modifier.weight(1f).height(48.dp)) }
+                }
+            }
+        } else {
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                Text(if(mode=="Hari") "Agenda harian" else "Agenda mingguan",Modifier.weight(1f),fontWeight=FontWeight.SemiBold)
+                TextButton(onClick={val c=Calendar.getInstance().apply{time=selected;add(Calendar.DAY_OF_YEAR,if(mode=="Hari") -1 else -7)};onDateSelected(parser.format(c.time))}) { Icon(Icons.Outlined.ChevronLeft,null) }
+                TextButton(onClick={val c=Calendar.getInstance().apply{time=selected;add(Calendar.DAY_OF_YEAR,if(mode=="Hari") 1 else 7)};onDateSelected(parser.format(c.time))}) { Icon(Icons.Outlined.ChevronRight,null) }
+            }
+        }
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            listOf("Semua","Tasks","Goals","Important").forEach { item -> FilterChip(selected=category==item,onClick={category=item},label={Text(item)}) }
+        }
+        Text(if(mode=="Bulan") "Agenda · $selectedDate" else if(mode=="Hari") "Agenda · $selectedDate" else "Agenda minggu terpilih",style=MaterialTheme.typography.titleMedium)
+        val visible=if(mode=="Minggu") weekEvents else dayEvents
+        if(visible.isEmpty()) Text("Tidak ada agenda pada periode ini.",color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(vertical=12.dp))
+        else EntryList(visible,{onEdit(it)},onToggle,{onDelete(it)})
+    }
 }
 
 @Composable
