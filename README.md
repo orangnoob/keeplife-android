@@ -1,17 +1,31 @@
 # KeepLife
 
-Aplikasi produktivitas Android berbasis Kotlin dan Jetpack Compose.
+Aplikasi produktivitas Android offline-first berbasis Kotlin, Jetpack Compose, Material 3, dan SQLite.
 
-## Status versi 0.1.0
-- Navigasi lima tab: Beranda, Tugas, Kalender, Catatan, Kebiasaan.
-- Tambah, tandai selesai, dan hapus tugas.
-- Penyimpanan tugas lokal menggunakan SharedPreferences.
+## Versi
+Baseline aplikasi: **0.1.0**. GitHub Actions menambahkan identitas build pada APK secara otomatis. Setiap push ke `main` menjalankan build; jika build berhasil, APK dilampirkan ke GitHub Pre-release.
 
-**Belum tersedia:** kalender interaktif, catatan, pelacakan kebiasaan, pengingat, prioritas/deadline, backup/restore, dan database Room. Tab fitur tersebut masih berupa tampilan awal.
+## Fitur yang tersedia pada implementasi awal
+- Lima tab: Home, Tasks, Calendar, Notes, Habits.
+- CRUD untuk tugas, catatan, kebiasaan, target, tanggal penting, dan brain dump.
+- Tugas memiliki prioritas, tanggal tenggat, pengulangan harian/mingguan/bulanan, dan opsi pengingat.
+- Kalender menampilkan item berdasarkan hari, minggu, atau bulan berjalan.
+- Ringkasan produktivitas dan hitungan item pada halaman Home.
+- Pencarian global pada judul dan isi data.
+- Penyimpanan lokal SQLite; data tetap tersedia tanpa koneksi internet.
+- Ekspor dan impor seluruh data melalui file JSON.
+- Tema terang/gelap.
+- Pengingat lokal Android. Android dapat menunda alarm non-exact; ketepatan waktu memerlukan izin exact alarm pada perangkat yang mendukungnya dan izin notifikasi Android 13+.
 
-## Build APK
-GitHub Actions membangun APK setiap push ke `main`, atau melalui Actions > Android Build > Run workflow.
-APK debug diunggah sebagai artifact bernama `KeepLife-debug` setelah build berhasil.
+## Build lokal
+1. Pasang JDK 17 dan Android SDK.
+2. Buka repository di Android Studio.
+3. Sinkronkan Gradle.
+4. Jalankan `gradle assembleDebug` atau `gradle assembleRelease`.
+5. APK release berada di `app/build/outputs/apk/release/app-release.apk`.
 
-## Teknologi
-Kotlin, Jetpack Compose, Material 3, Android Gradle Plugin 8.7.3.
+## Distribusi
+GitHub Actions otomatis membangun APK release pada push ke `main` dan mengunggahnya sebagai artifact serta aset GitHub Pre-release. APK saat ini ditandatangani dengan debug keystore untuk sideload/testing. **Jangan gunakan tanda tangan ini untuk rilis Play Store**; distribusi resmi membutuhkan keystore produksi yang disimpan sebagai GitHub Actions secrets.
+
+## Catatan
+Versi ini merupakan implementasi fungsional tahap awal. Pengingat diatur pada pukul 09.00 untuk tanggal yang dipilih. Kalender saat ini menampilkan rentang hari/minggu/bulan berjalan; pemilih tanggal khusus, checklist terstruktur, pencatatan riwayat kebiasaan harian, dan sinkronisasi lintas perangkat belum tersedia.
