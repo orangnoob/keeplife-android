@@ -13,7 +13,8 @@ Baseline aplikasi: **0.1.0**. GitHub Actions menambahkan identitas build pada AP
 - Ringkasan produktivitas dan hitungan item pada halaman Home.
 - Pencarian global pada judul dan isi data.
 - Penyimpanan lokal SQLite; data tetap tersedia tanpa koneksi internet.
-- Catatan mendukung item checklist yang dapat dicentang.\n- Ekspor dan impor seluruh data melalui file JSON.
+- Catatan mendukung item checklist yang dapat dicentang.
+- Ekspor dan impor seluruh data melalui file JSON.
 - Tema terang/gelap.
 - Pengingat lokal Android. Android dapat menunda alarm non-exact; ketepatan waktu memerlukan izin exact alarm pada perangkat yang mendukungnya dan izin notifikasi Android 13+.
 
