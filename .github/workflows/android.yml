@@ -1,4 +1,4 @@
-name: Android Build and Release
+name: KeepLife Android Build and Release
 on:
   push:
     branches: [ main ]
@@ -24,16 +24,17 @@ jobs:
       - name: Set version
         shell: bash
         run: |
-          VERSION="0.1.${GITHUB_RUN_NUMBER}"
+          VERSION="0.1.0-build.${GITHUB_RUN_NUMBER}"
           echo "VERSION_NAME=$VERSION" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=$((GITHUB_RUN_NUMBER + 1))" >> "$GITHUB_ENV"
       - name: Build installable release APK
-        run: gradle --no-daemon assembleRelease -PVERSION_NAME="$VERSION_NAME"
+        run: gradle --no-daemon assembleRelease -PVERSION_NAME="$VERSION_NAME" -PVERSION_CODE="$VERSION_CODE"
       - name: Rename APK
-        run: cp app/build/outputs/apk/release/app-release.apk "KeepLife-${VERSION_NAME}-release.apk"
+        run: cp app/build/outputs/apk/release/app-release.apk "KeepLife-${VERSION_NAME}.apk"
       - uses: actions/upload-artifact@v4
         with:
           name: KeepLife-${{ env.VERSION_NAME }}-APK
-          path: KeepLife-*-release.apk
+          path: KeepLife-*.apk
           if-no-files-found: error
       - name: Publish GitHub Release
         if: github.event_name != 'pull_request'
@@ -41,8 +42,8 @@ jobs:
         with:
           tag_name: build-${{ github.run_number }}
           target_commitish: ${{ github.sha }}
-          name: KeepLife build ${{ github.run_number }}
+          name: KeepLife ${{ env.VERSION_NAME }}
           prerelease: true
           make_latest: false
           generate_release_notes: true
-          files: KeepLife-*-release.apk
+          files: KeepLife-*.apk
