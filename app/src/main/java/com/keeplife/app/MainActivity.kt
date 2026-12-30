@@ -1,116 +1,310 @@
 package com.keeplife.app
 
+import android.Manifest
+import android.app.AlarmManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import org.json.JSONArray
 import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 
-private data class TaskItem(val id: Long, val title: String, val done: Boolean = false)
+private data class Entry(
+    val id: Long = 0, val kind: String, val title: String, val body: String = "",
+    val due: String = "", val priority: Int = 1, val done: Boolean = false,
+    val repeat: String = "Tidak", val reminder: Boolean = false
+)
+
+private class KeepDb(context: Context) : SQLiteOpenHelper(context, "keeplife.db", null, 1) {
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE entries(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', due TEXT NOT NULL DEFAULT '', priority INTEGER NOT NULL DEFAULT 1, done INTEGER NOT NULL DEFAULT 0, repeat TEXT NOT NULL DEFAULT 'Tidak', reminder INTEGER NOT NULL DEFAULT 0)")
+    }
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+    fun all(): List<Entry> {
+        val result = mutableListOf<Entry>()
+        readableDatabase.rawQuery("SELECT id,kind,title,body,due,priority,done,repeat,reminder FROM entries ORDER BY due,title", null).use { c ->
+            while (c.moveToNext()) result += Entry(c.getLong(0),c.getString(1),c.getString(2),c.getString(3),c.getString(4),c.getInt(5),c.getInt(6)==1,c.getString(7),c.getInt(8)==1)
+        }
+        return result
+    }
+    fun save(e: Entry): Long {
+        val values = android.content.ContentValues().apply {
+            put("kind",e.kind); put("title",e.title); put("body",e.body); put("due",e.due)
+            put("priority",e.priority); put("done",if(e.done) 1 else 0); put("repeat",e.repeat); put("reminder",if(e.reminder) 1 else 0)
+        }
+        return if(e.id == 0L) writableDatabase.insert("entries",null,values) else {
+            writableDatabase.update("entries",values,"id=?", arrayOf(e.id.toString())); e.id
+        }
+    }
+    fun delete(id: Long) { writableDatabase.delete("entries","id=?", arrayOf(id.toString())) }
+    fun exportJson(): String {
+        val array = JSONArray()
+        all().forEach { e -> array.put(JSONObject().put("kind",e.kind).put("title",e.title).put("body",e.body).put("due",e.due).put("priority",e.priority).put("done",e.done).put("repeat",e.repeat).put("reminder",e.reminder)) }
+        return JSONObject().put("format","keeplife-backup-v1").put("entries",array).toString(2)
+    }
+    fun importJson(raw: String) {
+        val arr = JSONObject(raw).getJSONArray("entries")
+        writableDatabase.beginTransaction()
+        try {
+            writableDatabase.delete("entries",null,null)
+            for(i in 0 until arr.length()) {
+                val o=arr.getJSONObject(i)
+                save(Entry(kind=o.getString("kind"),title=o.getString("title"),body=o.optString("body"),due=o.optString("due"),priority=o.optInt("priority",1),done=o.optBoolean("done"),repeat=o.optString("repeat","Tidak"),reminder=o.optBoolean("reminder")))
+            }
+            writableDatabase.setTransactionSuccessful()
+        } finally { writableDatabase.endTransaction() }
+    }
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { KeepLifeApp() }
+        createChannel()
+        setContent { KeepLifeRoot(KeepDb(this)) }
+    }
+    private fun createChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            val manager=getSystemService(NotificationManager::class.java)
+            manager.createNotificationChannel(NotificationChannel("keeplife_reminders","Pengingat KeepLife",NotificationManager.IMPORTANCE_DEFAULT))
+        }
+    }
+}
+
+class ReminderReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val title=intent.getStringExtra("title") ?: "Pengingat KeepLife"
+        val notification=NotificationCompat.Builder(context,"keeplife_reminders")
+            .setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("KeepLife").setContentText(title)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT).setAutoCancel(true).build()
+        if(Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context,Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED)
+            ContextCompat.getSystemService(context,NotificationManager::class.java)?.notify(intent.getIntExtra("id",1),notification)
+    }
+}
+
+private val tabs = listOf("Home","Tasks","Calendar","Notes","Habits")
+private val kinds = listOf("task","note","habit","goal","important","inbox")
+private fun today(): String = SimpleDateFormat("yyyy-MM-dd",Locale.US).format(Date())
+private fun scheduleReminder(context: Context, entry: Entry) {
+    if(!entry.reminder || entry.due.isBlank()) return
+    try {
+        val parts=entry.due.split("-")
+        if(parts.size!=3) return
+        val cal=Calendar.getInstance().apply { set(parts[0].toInt(),parts[1].toInt()-1,parts[2].toInt(),9,0,0); set(Calendar.MILLISECOND,0) }
+        if(cal.timeInMillis <= System.currentTimeMillis()) return
+        val intent=Intent(context,ReminderReceiver::class.java).putExtra("title",entry.title).putExtra("id",entry.id.toInt())
+        val pending=PendingIntent.getBroadcast(context,entry.id.toInt(),intent,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val alarm=context.getSystemService(AlarmManager::class.java)
+        if(Build.VERSION.SDK_INT >= 31 && alarm.canScheduleExactAlarms()) alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,cal.timeInMillis,pending)
+        else alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,cal.timeInMillis,pending)
+    } catch (_: Exception) {}
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun KeepLifeRoot(db: KeepDb) {
+    val context= androidx.compose.ui.platform.LocalContext.current
+    var entries by remember { mutableStateOf(db.all()) }
+    var tab by remember { mutableIntStateOf(0) }
+    var dark by remember { mutableStateOf(false) }
+    var search by remember { mutableStateOf("") }
+    var editing by remember { mutableStateOf<Entry?>(null) }
+    var addingKind by remember { mutableStateOf("task") }
+    var showEditor by remember { mutableStateOf(false) }
+    var calendarMode by remember { mutableStateOf("Bulan") }
+    var info by remember { mutableStateOf("") }
+    val refresh={ entries=db.all() }
+    val requestNotification=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    val export=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if(uri!=null) try { context.contentResolver.openOutputStream(uri)?.use { it.write(db.exportJson().toByteArray()) }; info="Backup berhasil disimpan" } catch(e:Exception){info="Gagal backup: ${e.message}"} 
+    }
+    val import=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if(uri!=null) try { val raw=context.contentResolver.openInputStream(uri)?.bufferedReader()?.use{it.readText()} ?: ""; db.importJson(raw); refresh(); info="Restore berhasil" } catch(e:Exception){info="File backup tidak valid: ${e.message}"} 
+    }
+    val colors=if(dark) darkColorScheme(primary= androidx.compose.ui.graphics.Color(0xFFA7C9B6),surface= androidx.compose.ui.graphics.Color(0xFF171A18),background= androidx.compose.ui.graphics.Color(0xFF101311)) else lightColorScheme(primary= androidx.compose.ui.graphics.Color(0xFF416B56),surface= androidx.compose.ui.graphics.Color.White,background= androidx.compose.ui.graphics.Color(0xFFF7F8F6))
+    MaterialTheme(colorScheme=colors) {
+        Scaffold(
+            topBar={ TopAppBar(title={Column { Text("KeepLife",fontWeight=FontWeight.Bold); Text(tabs[tab],style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant) }},actions={
+                IconButton(onClick={dark=!dark}) { Icon(if(dark) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,"Tema") }
+                IconButton(onClick={export.launch("KeepLife-backup.json")}) { Icon(Icons.Outlined.FileDownload,"Backup") }
+                IconButton(onClick={import.launch(arrayOf("application/json","text/*"))}) { Icon(Icons.Outlined.FileUpload,"Restore") }
+            }) },
+            bottomBar={ NavigationBar { tabs.forEachIndexed { i,label ->
+                val icon=when(i){0->Icons.Outlined.Home;1->Icons.Outlined.CheckCircle;2->Icons.Outlined.CalendarMonth;3->Icons.Outlined.StickyNote2;else->Icons.Outlined.Repeat}
+                NavigationBarItem(selected=tab==i,onClick={tab=i},icon={Icon(icon,label)},label={Text(label)})
+            } } },
+            floatingActionButton={ FloatingActionButton(onClick={
+                addingKind=when(tab){1->"task";2->"important";3->"note";4->"habit";else->"task"}
+                editing=null; showEditor=true
+            }) { Icon(Icons.Outlined.Add,"Tambah") } }
+        ) { padding ->
+            Column(Modifier.fillMaxSize().padding(padding)) {
+                OutlinedTextField(search,{search=it},Modifier.fillMaxWidth().padding(horizontal=16.dp, vertical=8.dp),placeholder={Text("Cari semua data...")},leadingIcon={Icon(Icons.Outlined.Search,null)},singleLine=true)
+                val filtered=entries.filter { e -> (search.isBlank() || (e.title+" "+e.body).contains(search,true)) && when(tab) {
+                    1->e.kind=="task"; 2->e.kind=="important" || (e.kind=="task" && e.due.isNotBlank())
+                    3->e.kind=="note" || e.kind=="inbox"; 4->e.kind=="habit"; else->true
+                }}
+                when(tab) {
+                    0 -> HomeScreen(entries, onOpen={tab=it}, onEdit={editing=it;showEditor=true})
+                    1 -> EntryList(filtered,{editing=it;showEditor=true},{e,done->
+                        db.save(e.copy(done=done))
+                        if(done && e.repeat!="Tidak") db.save(e.copy(id=0,done=false,due=nextDate(e.due,e.repeat)))
+                        refresh()
+                    },{db.delete(it.id);refresh()})
+                    2 -> {
+                        Row(Modifier.fillMaxWidth().padding(horizontal=12.dp),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                            listOf("Hari","Minggu","Bulan").forEach { m->FilterChip(selected=calendarMode==m,onClick={calendarMode=m},label={Text(m)}) }
+                        }
+                        val dayEntries=filtered.filter { it.due.isNotBlank() && when(calendarMode) {
+                            "Hari"->it.due==today()
+                            "Minggu"->weekContains(it.due)
+                            else->it.due.startsWith(today().take(7))
+                        }}
+                        EntryList(dayEntries,{editing=it;showEditor=true},{e,done->{db.save(e.copy(done=done));refresh()},{db.delete(it.id);refresh()})
+                    }
+                    3 -> EntryList(filtered,{editing=it;showEditor=true},{e,done->{db.save(e.copy(done=done));refresh()},{db.delete(it.id);refresh()})
+                    4 -> EntryList(filtered,{editing=it;showEditor=true},{e,done->{db.save(e.copy(done=done));refresh()},{db.delete(it.id);refresh()})
+                }
+                if(tab==0) Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                    AssistChip(onClick={addingKind="goal";showEditor=true},label={Text("Target")},leadingIcon={Icon(Icons.Outlined.Flag,null)})
+                    AssistChip(onClick={addingKind="important";showEditor=true},label={Text("Tanggal penting")},leadingIcon={Icon(Icons.Outlined.Event,null)})
+                    AssistChip(onClick={addingKind="inbox";showEditor=true},label={Text("Brain dump")},leadingIcon={Icon(Icons.Outlined.Lightbulb,null)})
+                }
+            }
+        }
+        if(showEditor) EntryEditor(editing,addingKind,{showEditor=false;editing=null},{e->
+            val id=db.save(e); val saved=e.copy(id=id); if(saved.reminder) {
+                if(Build.VERSION.SDK_INT>=33 && ContextCompat.checkSelfPermission(context,Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED) requestNotification.launch(Manifest.permission.POST_NOTIFICATIONS)
+                scheduleReminder(context,saved)
+            }
+            refresh(); showEditor=false; editing=null
+        })
+        if(info.isNotBlank()) AlertDialog(onDismissRequest={info=""},confirmButton={TextButton(onClick={info=""}){Text("OK")}},text={Text(info)})
+    }
+}
+
+@Composable
+private fun HomeScreen(entries: List<Entry>, onOpen:(Int)->Unit, onEdit:(Entry)->Unit) {
+    val tasks=entries.filter{it.kind=="task"}
+    val done=tasks.count{it.done}
+    Column(Modifier.fillMaxSize().padding(18.dp)) {
+        Text("Hari ini",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
+        Text(SimpleDateFormat("EEEE, d MMMM yyyy",Locale("id","ID")).format(Date()),color=MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(16.dp))
+        Card(shape=RoundedCornerShape(22.dp),modifier=Modifier.fillMaxWidth()) { Column(Modifier.padding(18.dp)) {
+            Text("Produktivitas harian",fontWeight=FontWeight.SemiBold)
+            Text("$done dari ${tasks.size} tugas selesai",style=MaterialTheme.typography.titleLarge)
+            LinearProgressIndicator(progress={if(tasks.isEmpty()) 0f else done.toFloat()/tasks.size},Modifier.fillMaxWidth().padding(top=12.dp))
+        } }
+        Spacer(Modifier.height(14.dp))
+        Text("Ringkasan",fontWeight=FontWeight.SemiBold)
+        val summaries=listOf("Tugas" to tasks.size,"Catatan" to entries.count{it.kind=="note"},"Kebiasaan" to entries.count{it.kind=="habit"},"Target" to entries.count{it.kind=="goal"})
+        summaries.chunked(2).forEach { row -> Row(horizontalArrangement=Arrangement.spacedBy(10.dp),modifier=Modifier.fillMaxWidth().padding(vertical=5.dp)) {
+            row.forEach { (label,count)->Card(Modifier.weight(1f),shape=RoundedCornerShape(16.dp)) { Column(Modifier.padding(14.dp)) { Text(count.toString(),style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold);Text(label,color=MaterialTheme.colorScheme.onSurfaceVariant) } } }
+        } }
+        Spacer(Modifier.height(12.dp))
+        Text("Tugas berikutnya",fontWeight=FontWeight.SemiBold)
+        entries.filter{it.kind=="task" && !it.done}.take(4).forEach { e->ListItem(headlineContent={Text(e.title)},supportingContent={Text(if(e.due.isBlank()) "Tanpa tenggat" else e.due)},modifier=Modifier.fillMaxWidth(),trailingContent={IconButton(onClick={onEdit(e)}){Icon(Icons.Outlined.Edit,"Edit")}}) }
+        TextButton(onClick={onOpen(1)}){Text("Lihat semua tugas")}
+    }
+}
+
+@Composable
+private fun EntryList(entries: List<Entry>, onEdit:(Entry)->Unit, onToggle:(Entry,Boolean)->Unit, onDelete:(Entry)->Unit) {
+    if(entries.isEmpty()) Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) { Text("Belum ada data. Tekan + untuk menambahkan.",color=MaterialTheme.colorScheme.onSurfaceVariant) }
+    else LazyColumn(contentPadding=PaddingValues(horizontal=12.dp,vertical=4.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
+        items(entries,key={it.id}) { e->
+            Card(shape=RoundedCornerShape(17.dp),modifier=Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(start=8.dp,end=4.dp,top=7.dp,bottom=7.dp),verticalAlignment=Alignment.CenterVertically) {
+                    if(e.kind=="task" || e.kind=="habit") Checkbox(e.done,{onToggle(e,it)})
+                    Column(Modifier.weight(1f).padding(vertical=5.dp)) {
+                        Text(e.title,fontWeight=FontWeight.Medium)
+                        val detail=listOf(e.due,if(e.kind=="task") "Prioritas ${e.priority}" else "",e.repeat.takeIf{it!="Tidak"} ?: "").filter{it.isNotBlank()}.joinToString(" · ")
+                        if(detail.isNotBlank()) Text(detail,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        if(e.body.isNotBlank()) Text(e.body,maxLines=3,style=MaterialTheme.typography.bodySmall)
+                    }
+                    IconButton(onClick={onEdit(e)}){Icon(Icons.Outlined.Edit,"Edit")}
+                    IconButton(onClick={onDelete(e)}){Icon(Icons.Outlined.DeleteOutline,"Hapus")}
+                }
+            }
+        }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun KeepLifeApp() {
-    val context = LocalContext.current
-    val prefs = remember { context.getSharedPreferences("keeplife_local", 0) }
-    var tasks by remember {
-        mutableStateOf(run {
-            val array = JSONArray(prefs.getString("tasks", "[]") ?: "[]")
-            List(array.length()) { i ->
-                val item = array.getJSONObject(i)
-                TaskItem(item.getLong("id"), item.getString("title"), item.getBoolean("done"))
-            }
-        })
-    }
-    var tab by remember { mutableIntStateOf(0) }
-    var showAdd by remember { mutableStateOf(false) }
-    var title by remember { mutableStateOf("") }
-    val labels = listOf("Beranda", "Tugas", "Kalender", "Catatan", "Kebiasaan")
-    val icons = listOf(Icons.Default.Home, Icons.Default.CheckCircle, Icons.Default.CalendarMonth, Icons.Default.Note, Icons.Default.Loop)
-
-    fun save(list: List<TaskItem>) {
-        tasks = list
-        val json = JSONArray()
-        list.forEach { json.put(JSONObject().put("id",it.id).put("title",it.title).put("done",it.done)) }
-        prefs.edit().putString("tasks", json.toString()).apply()
-    }
-
-    MaterialTheme(colorScheme = lightColorScheme(primary = androidx.compose.ui.graphics.Color(0xFF426B5A), background = androidx.compose.ui.graphics.Color(0xFFF7F8F6))) {
-        Scaffold(
-            topBar = { TopAppBar(title = { Column {
-                Text("KeepLife", fontWeight = FontWeight.Bold)
-                Text(labels[tab], style = MaterialTheme.typography.labelMedium)
-            } }) },
-            bottomBar = { NavigationBar { labels.forEachIndexed { i, label ->
-                NavigationBarItem(selected = tab == i, onClick = { tab = i }, icon = { Icon(icons[i], label) }, label = { Text(label) })
-            } } },
-            floatingActionButton = { if (tab < 2) FloatingActionButton(onClick = { showAdd = true }) { Icon(Icons.Default.Add, "Tambah") } }
-        ) { padding ->
-            when (tab) {
-                0 -> Column(Modifier.fillMaxSize().padding(padding).padding(20.dp)) {
-                    Text("Ringkasan hari ini", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                    Text("${tasks.count { it.done }} dari ${tasks.size} tugas selesai", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.height(18.dp))
-                    Card(shape = RoundedCornerShape(18.dp)) {
-                        Column(Modifier.padding(16.dp)) {
-                            Text("Tugas", fontWeight = FontWeight.SemiBold)
-                            if (tasks.isEmpty()) Text("Belum ada tugas. Tekan + untuk menambahkan.", Modifier.padding(top=12.dp))
-                            tasks.take(5).forEach { t ->
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Checkbox(t.done, { done -> save(tasks.map { if (it.id==t.id) it.copy(done=done) else it }) })
-                                    Text(t.title)
-                                }
-                            }
-                        }
+private fun EntryEditor(existing: Entry?, kind: String, onCancel:()->Unit, onSave:(Entry)->Unit) {
+    var title by remember(existing) { mutableStateOf(existing?.title ?: "") }
+    var body by remember(existing) { mutableStateOf(existing?.body ?: "") }
+    var due by remember(existing) { mutableStateOf(existing?.due ?: if(kind=="task" || kind=="important") today() else "") }
+    var priority by remember(existing) { mutableIntStateOf(existing?.priority ?: 2) }
+    var repeat by remember(existing) { mutableStateOf(existing?.repeat ?: "Tidak") }
+    var done by remember(existing) { mutableStateOf(existing?.done ?: false) }
+    var reminder by remember(existing) { mutableStateOf(existing?.reminder ?: false) }
+    val label=when(existing?.kind ?: kind) {"task"->"Tugas";"note"->"Catatan";"habit"->"Kebiasaan";"goal"->"Target";"important"->"Tanggal penting";else->"Brain dump"}
+    AlertDialog(onDismissRequest=onCancel,title={Text(if(existing==null) "Tambah $label" else "Edit $label")},text={
+        Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(title,{title=it},label={Text("Judul")},singleLine=true)
+            OutlinedTextField(body,{body=it},label={Text(if(kind=="note") "Isi catatan / checklist" else "Deskripsi (opsional)")},minLines=2)
+            if(kind=="task" || kind=="important" || kind=="goal") OutlinedTextField(due,{due=it},label={Text("Tanggal (YYYY-MM-DD)")},singleLine=true)
+            if(kind=="task") {
+                Text("Prioritas")
+                Row { (1..3).forEach { p->FilterChip(selected=priority==p,onClick={priority=p},label={Text(when(p){1->"Rendah";2->"Normal";else->"Tinggi")})},modifier=Modifier.padding(end=4.dp)) } }
+                var expanded by remember { mutableStateOf(false) }
+                ExposedDropdownMenuBox(expanded=expanded,onExpandedChange={expanded=!expanded}) {
+                    OutlinedTextField(repeat,{repeat=it},readOnly=true,label={Text("Pengulangan")},modifier=Modifier.menuAnchor().fillMaxWidth())
+                    ExposedDropdownMenu(expanded=expanded,onDismissRequest={expanded=false}) {
+                        listOf("Tidak","Harian","Mingguan","Bulanan").forEach { r->DropdownMenuItem(text={Text(r)},onClick={repeat=r;expanded=false}) }
                     }
                 }
-                1 -> if (tasks.isEmpty()) Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                    Text("Belum ada tugas. Tekan + untuk membuat.")
-                } else LazyColumn(Modifier.fillMaxSize().padding(padding).padding(horizontal=14.dp)) {
-                    items(tasks, key={it.id}) { t ->
-                        Card(Modifier.fillMaxWidth().padding(vertical=5.dp), shape=RoundedCornerShape(16.dp)) {
-                            Row(verticalAlignment=Alignment.CenterVertically) {
-                                Checkbox(t.done, { done -> save(tasks.map { if(it.id==t.id) it.copy(done=done) else it }) })
-                                Text(t.title, Modifier.weight(1f))
-                                IconButton(onClick={save(tasks.filterNot { it.id==t.id })}) { Icon(Icons.Default.DeleteOutline,"Hapus") }
-                            }
-                        }
-                    }
-                }
-                else -> Box(Modifier.fillMaxSize().padding(padding).padding(24.dp), contentAlignment=Alignment.Center) {
-                    Text("${labels[tab]} belum tersedia pada versi awal.", color=MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                Row(verticalAlignment=Alignment.CenterVertically) { Checkbox(reminder,{reminder=it});Text("Ingatkan pukul 09.00 pada tanggal tersebut") }
             }
+            if(kind=="habit") Row(verticalAlignment=Alignment.CenterVertically) { Checkbox(done,{done=it});Text("Tandai selesai hari ini") }
         }
-    }
-    if (showAdd) AlertDialog(
-        onDismissRequest={showAdd=false; title=""},
-        title={Text("Tugas baru")},
-        text={OutlinedTextField(title,{title=it},label={Text("Nama tugas")},singleLine=true)},
-        confirmButton={TextButton(onClick={
-            if(title.isNotBlank()) save(tasks + TaskItem(System.currentTimeMillis(),title.trim()))
-            title=""; showAdd=false
-        }) { Text("Simpan") }},
-        dismissButton={TextButton(onClick={showAdd=false;title=""}) { Text("Batal") }}
-    )
+    },confirmButton={TextButton(enabled=title.isNotBlank(),onClick={onSave(Entry(existing?.id ?: 0,existing?.kind ?: kind,title.trim(),body.trim(),due.trim(),priority,done,repeat,reminder))}){Text("Simpan")}},dismissButton={TextButton(onClick=onCancel){Text("Batal")}})
+}
+
+private fun nextDate(date:String, repeat:String):String {
+    return try {
+        val f=SimpleDateFormat("yyyy-MM-dd",Locale.US); val d=f.parse(date) ?: Date()
+        val c=Calendar.getInstance().apply{time=d}
+        when(repeat){"Harian"->c.add(Calendar.DAY_OF_YEAR,1);"Mingguan"->c.add(Calendar.WEEK_OF_YEAR,1);"Bulanan"->c.add(Calendar.MONTH,1)}
+        f.format(c.time)
+    } catch(_:Exception){today()}
+}
+private fun weekContains(date:String):Boolean {
+    return try {
+        val f=SimpleDateFormat("yyyy-MM-dd",Locale.US)
+        val target=Calendar.getInstance().apply{time=f.parse(date)!!}
+        val now=Calendar.getInstance()
+        target.get(Calendar.YEAR)==now.get(Calendar.YEAR) && target.get(Calendar.WEEK_OF_YEAR)==now.get(Calendar.WEEK_OF_YEAR)
+    } catch(_:Exception){false}
 }
