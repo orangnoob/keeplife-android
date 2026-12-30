@@ -198,7 +198,12 @@ private fun KeepLifeRoot(db: KeepDb) {
                     0 -> HomeScreen(entries, onOpen={tab=it}, onEdit={editing=it;addingKind=it.kind;showEditor=true}, onDelete={cancelReminder(context,it);db.delete(it.id);refresh()})
                     1 -> EntryList(filtered,{editing=it;addingKind=it.kind;showEditor=true},{e,done->
                         db.save(e.copy(done=done))
-                        if(done && e.repeat!="Tidak") db.save(e.copy(id=0,done=false,due=nextDate(e.due,e.repeat)))
+                        if(done) cancelReminder(context,e) else if(e.reminder) scheduleReminder(context,e)
+                        if(done && e.repeat!="Tidak") {
+                            val next=e.copy(id=0,done=false,due=nextDate(e.due,e.repeat))
+                            val nextId=db.save(next)
+                            if(next.reminder) scheduleReminder(context,next.copy(id=nextId))
+                        }
                         refresh()
                     },{cancelReminder(context,it);db.delete(it.id);refresh()})
                     2 -> {
