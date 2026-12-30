@@ -19,7 +19,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.*\nimport androidx.compose.foundation.verticalScroll\nimport androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -287,7 +289,8 @@ private fun EntryList(entries: List<Entry>, onEdit:(Entry)->Unit, onToggle:(Entr
                                     Checkbox(line.startsWith("[x]"),{ checked ->
                                         val lines=e.body.lines().toMutableList()
                                         lines[index]=(if(checked) "[x]" else "[ ]")+line.drop(3)
-                                        onToggle(e.copy(body=lines.joinToString("\n")),e.done)
+                                        onToggle(e.copy(body=lines.joinToString("
+")),e.done)
                                     })
                                     Text(line.drop(3),style=MaterialTheme.typography.bodySmall)
                                 } else if(line.isNotBlank()) Text(line,style=MaterialTheme.typography.bodySmall)
@@ -318,11 +321,12 @@ private fun EntryEditor(existing: Entry?, kind: String, onCancel:()->Unit, onSav
         Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(title,{title=it},label={Text("Judul")},singleLine=true)
             OutlinedTextField(body,{body=it},label={Text(if(type=="note") "Isi catatan / checklist" else "Deskripsi (opsional)")},minLines=2)
-            if(type=="note") TextButton(onClick={body=if(body.isBlank()) "[ ] " else body.trimEnd()+"\n[ ] "}) { Text("Tambah item checklist") }
+            if(type=="note") TextButton(onClick={body=if(body.isBlank()) "[ ] " else body.trimEnd()+"
+[ ] "}) { Text("Tambah item checklist") }
             if(type=="task" || type=="important" || type=="goal") OutlinedTextField(due,{due=it},label={Text("Tanggal (YYYY-MM-DD)")},singleLine=true)
             if(type=="task") {
                 Text("Prioritas")
-                Row { (1..3).forEach { p->FilterChip(selected=priority==p,onClick={priority=p},label={Text(when(p){1->"Rendah";2->"Normal";else->"Tinggi")})},modifier=Modifier.padding(end=4.dp)) } }
+                Row { (1..3).forEach { p->FilterChip(selected=priority==p,onClick={priority=p},label={Text(when(p){1->"Rendah";2->"Normal";else->"Tinggi"})},modifier=Modifier.padding(end=4.dp)) } }
                 var expanded by remember { mutableStateOf(false) }
                 ExposedDropdownMenuBox(expanded=expanded,onExpandedChange={expanded=!expanded}) {
                     OutlinedTextField(repeat,{repeat=it},readOnly=true,label={Text("Pengulangan")},modifier=Modifier.menuAnchor().fillMaxWidth())
