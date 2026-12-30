@@ -472,7 +472,7 @@ private fun JournalScreen(entries:List<Entry>,onEdit:(Entry)->Unit,onDelete:(Ent
                     }
                     if(e.kind=="journal" && e.body.isNotBlank()) Text(e.body)
                     if(e.kind=="voice") {
-                        OutlinedButton(onClick={try { val p=MediaPlayer();p.setDataSource(e.body);p.setOnCompletionListener{it.release()};p.prepare();p.start() } catch(_:Exception){android.widget.Toast.makeText(context,"Audio tidak dapat diputar",android.widget.Toast.LENGTH_SHORT).show()}) { Icon(Icons.Outlined.PlayArrow,null);Text("Putar rekaman") }
+                        OutlinedButton(onClick={ try { val player=MediaPlayer(); player.setDataSource(e.body); player.setOnCompletionListener { it.release() }; player.prepare(); player.start() } catch(_:Exception) { android.widget.Toast.makeText(context,"Audio tidak dapat diputar",android.widget.Toast.LENGTH_SHORT).show() } }) { Icon(Icons.Outlined.PlayArrow,null); Text("Putar rekaman") }
                     }
                     if(e.kind=="photo") {
                         val bitmap=remember(e.body) { BitmapFactory.decodeFile(e.body)?.asImageBitmap() }
