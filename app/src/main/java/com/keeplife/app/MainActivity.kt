@@ -259,8 +259,6 @@ private fun KeepLifeRoot(db: KeepDb) {
     val import=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if(uri!=null) try { val bytes=context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: throw IllegalArgumentException("File tidak dapat dibuka"); val first=bytes.firstOrNull { !it.toInt().toChar().isWhitespace() }?.toInt()?.toChar(); if(first=='{') db.importJson(bytes.toString(Charsets.UTF_8)) else restoreMediaBackup(context,db,bytes.inputStream()); db.all().filter { it.reminder && !it.done }.forEach { scheduleReminder(context,it) }; refresh(); info="Restore data dan media berhasil" } catch(e:Exception){info="File backup tidak valid: \${e.message}"}
     }
-        if(uri!=null) try { val raw=context.contentResolver.openInputStream(uri)?.bufferedReader()?.use{it.readText()} ?: ""; db.importJson(raw); refresh(); info="Restore berhasil" } catch(e:Exception){info="File backup tidak valid: \${e.message}"}
-    }
     val colors=if(dark) darkColorScheme(primary= androidx.compose.ui.graphics.Color(0xFFA7C9B6),surface= androidx.compose.ui.graphics.Color(0xFF171A18),background= androidx.compose.ui.graphics.Color(0xFF101311)) else lightColorScheme(primary= androidx.compose.ui.graphics.Color(0xFF416B56),surface= androidx.compose.ui.graphics.Color.White,background= androidx.compose.ui.graphics.Color(0xFFF7F8F6))
     MaterialTheme(colorScheme=colors) {
         Scaffold(
