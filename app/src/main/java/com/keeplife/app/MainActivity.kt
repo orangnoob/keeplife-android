@@ -140,7 +140,7 @@ private class KeepDb(context: Context) : SQLiteOpenHelper(context, "keeplife.db"
             val repeat=o.optString("repeat","Tidak")
             val time=o.optString("reminderTime","09:00")
             val parts=time.split(":")
-            val timeValid=parts.size==2 && parts[0].toIntOrNull() in 0..23 && parts[1].toIntOrNull() in 0..59
+            val timeValid=parts.size==2 && (parts[0].toIntOrNull() ?: -1) in 0..23 && (parts[1].toIntOrNull() ?: -1) in 0..59
             if(kind !in allowedKinds || title.isBlank()) throw IllegalArgumentException("Data backup memiliki jenis atau judul yang tidak valid")
             if(due.isNotBlank() && !isValidDate(due)) throw IllegalArgumentException("Tanggal pada backup tidak valid")
             if(repeat !in allowedRepeats || !timeValid) throw IllegalArgumentException("Pengaturan pengulangan atau jam backup tidak valid")
@@ -217,7 +217,7 @@ private fun restoreMediaBackup(context: Context, db: KeepDb, input: java.io.Inpu
                 entryCount++
                 if(entryCount>5002) throw IllegalArgumentException("Backup berisi terlalu banyak file")
                 val name=entry.name
-                if(name!="database.json" && name!="metadata.json" && !(name.startsWith("media/") && !name.contains("..") && !name.contains('\\\\'))) {
+                if(name!="database.json" && name!="metadata.json" && !(name.startsWith("media/") && !name.contains("..") && !name.contains('\\'))) {
                     throw IllegalArgumentException("Isi backup tidak dikenal")
                 }
                 if(archived.containsKey(name)) throw IllegalArgumentException("Backup memiliki nama file duplikat")
