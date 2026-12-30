@@ -522,6 +522,7 @@ private fun habitStreakStats(dates:Set<String>,frequency:String,weeklyTarget:Int
 
 @Composable
 private fun HabitScreen(habits:List<Entry>,db:KeepDb,onEdit:(Entry)->Unit,onDelete:(Entry)->Unit,onChanged:()->Unit) {
+    val context=androidx.compose.ui.platform.LocalContext.current
     var refreshKey by remember { mutableIntStateOf(0) }
     val allLogs=remember(habits,refreshKey) { habits.associate { it.id to db.habitDates(it.id).toSet() } }
     val todayDate=today()
@@ -563,7 +564,15 @@ private fun HabitScreen(habits:List<Entry>,db:KeepDb,onEdit:(Entry)->Unit,onDele
                             Surface(shape=RoundedCornerShape(4.dp),color=if(marked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,modifier=Modifier.weight(1f).height(19.dp)) {}
                         }
                     }
-                    dates.sortedDescending().take(5).forEach { date ->
+                    TextButton(onClick={
+                        val c=Calendar.getInstance()
+                        DatePickerDialog(context,{_,year,month,day ->
+                            val selected=String.format(Locale.US,"%04d-%02d-%02d",year,month+1,day)
+                            db.setHabitDone(habit.id,selected,true)
+                            refreshKey++;onChanged()
+                        },c.get(Calendar.YEAR),c.get(Calendar.MONTH),c.get(Calendar.DAY_OF_MONTH)).show()
+                    }) { Text("Tambah / ubah tanggal riwayat") }
+                    dates.sortedDescending().forEach { date ->
                         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                             Text(date,Modifier.weight(1f),style=MaterialTheme.typography.bodySmall)
                             TextButton(onClick={db.setHabitDone(habit.id,date,false);refreshKey++;onChanged()}) { Text("Hapus riwayat") }
