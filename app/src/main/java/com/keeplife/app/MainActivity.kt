@@ -2,6 +2,8 @@ package com.keeplife.app
 
 import android.Manifest
 import android.app.AlarmManager
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -195,7 +197,7 @@ class MainActivity : ComponentActivity() {
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if(intent.action==Intent.ACTION_BOOT_COMPLETED) {
+        if(intent.action in listOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_MY_PACKAGE_REPLACED)) {
             KeepDb(context).all().filter { it.reminder && !it.done }.forEach { scheduleReminder(context,it) }
         }
     }
@@ -203,12 +205,19 @@ class BootReceiver : BroadcastReceiver() {
 
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val title=intent.getStringExtra("title") ?: "Pengingat KeepLife"
+        val id=intent.getIntExtra("id",0).toLong()
+        val entry=KeepDb(context).all().firstOrNull { it.id==id } ?: return
+        if(entry.done || !entry.reminder) return
         val notification=NotificationCompat.Builder(context,"keeplife_reminders")
-            .setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("KeepLife").setContentText(title)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT).setAutoCancel(true).build()
+            .setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("KeepLife")
+            .setContentText(entry.title).setPriority(NotificationCompat.PRIORITY_HIGH).setAutoCancel(true).build()
         if(Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context,Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED)
-            ContextCompat.getSystemService(context,NotificationManager::class.java)?.notify(intent.getIntExtra("id",1),notification)
+            ContextCompat.getSystemService(context,NotificationManager::class.java)?.notify(id.toInt(),notification)
+        if(entry.repeat!="Tidak") {
+            val next=entry.copy(due=nextDate(entry.due,entry.repeat))
+            KeepDb(context).save(next)
+            scheduleReminder(context,next)
+        }
     }
 }
 
@@ -411,22 +420,32 @@ private fun EntryList(entries: List<Entry>, onEdit:(Entry)->Unit, onToggle:(Entr
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun EntryEditor(existing: Entry?, kind: String, onCancel:()->Unit, onSave:(Entry)->Unit) {
+    val context= androidx.compose.ui.platform.LocalContext.current
     val type=existing?.kind ?: kind
     var title by remember(existing) { mutableStateOf(existing?.title ?: "") }
     var body by remember(existing) { mutableStateOf(existing?.body ?: "") }
-    var due by remember(existing) { mutableStateOf(existing?.due ?: if(kind=="task" || kind=="important") today() else "") }
+    var due by remember(existing) { mutableStateOf(existing?.due ?: if(kind=="task" || kind=="important" || kind=="goal") today() else "") }
     var priority by remember(existing) { mutableIntStateOf(existing?.priority ?: 2) }
     var repeat by remember(existing) { mutableStateOf(existing?.repeat ?: "Tidak") }
     var done by remember(existing) { mutableStateOf(existing?.done ?: false) }
     var reminder by remember(existing) { mutableStateOf(existing?.reminder ?: false) }
     var reminderTime by remember(existing) { mutableStateOf(existing?.reminderTime ?: "09:00") }
-    val label=when(existing?.kind ?: kind) {"task"->"Tugas";"note"->"Catatan";"habit"->"Kebiasaan";"goal"->"Target";"important"->"Tanggal penting";"journal"->"Daily Journal";else->"Brain dump"}
+    var validation by remember(existing) { mutableStateOf("") }
+    val label=when(type) {"task"->"Tugas";"note"->"Catatan";"habit"->"Kebiasaan";"goal"->"Target";"important"->"Tanggal penting";"journal"->"Daily Journal";"voice"->"Voice Memo";"photo"->"Photo Memo";else->"Brain dump"}
+    val dateRequired=type=="task" || type=="important" || type=="goal" || type=="journal"
     AlertDialog(onDismissRequest=onCancel,title={Text(if(existing==null) "Tambah $label" else "Edit $label")},text={
         Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(title,{title=it},label={Text("Judul")},singleLine=true)
+            OutlinedTextField(title,{title=it;validation=""},label={Text("Judul")},singleLine=true)
             OutlinedTextField(body,{body=it},label={Text(if(type=="note") "Isi catatan / checklist" else "Deskripsi (opsional)")},minLines=2)
             if(type=="note") TextButton(onClick={body=if(body.isBlank()) "[ ] " else body.trimEnd()+"\n[ ] "}) { Text("Tambah item checklist") }
-            if(type=="task" || type=="important" || type=="goal" || type=="journal") OutlinedTextField(due,{due=it},label={Text("Tanggal (YYYY-MM-DD)")},singleLine=true)
+            if(dateRequired) {
+                OutlinedTextField(due,{due=it;validation=""},label={Text("Tanggal (YYYY-MM-DD)")},singleLine=true)
+                TextButton(onClick={
+                    val c=Calendar.getInstance()
+                    try { val parts=due.split("-"); if(parts.size==3) { c.set(parts[0].toInt(),parts[1].toInt()-1,parts[2].toInt()) } } catch(_:Exception) {}
+                    DatePickerDialog(context,{_,y,m,d->due=String.format(Locale.US,"%04d-%02d-%02d",y,m+1,d);validation=""},c.get(Calendar.YEAR),c.get(Calendar.MONTH),c.get(Calendar.DAY_OF_MONTH)).show()
+                }) { Text("Pilih tanggal") }
+            }
             if(type=="task") {
                 Text("Prioritas")
                 Row { (1..3).forEach { p->FilterChip(selected=priority==p,onClick={priority=p},label={Text(when(p){1->"Rendah";2->"Normal";else->"Tinggi"})},modifier=Modifier.padding(end=4.dp)) } }
@@ -437,14 +456,31 @@ private fun EntryEditor(existing: Entry?, kind: String, onCancel:()->Unit, onSav
                         listOf("Tidak","Harian","Mingguan","Bulanan").forEach { r->DropdownMenuItem(text={Text(r)},onClick={repeat=r;expanded=false}) }
                     }
                 }
+            }
+            if(type=="task" || type=="goal" || type=="important") {
                 Row(verticalAlignment=Alignment.CenterVertically) { Checkbox(reminder,{reminder=it});Text("Aktifkan pengingat") }
-                if(reminder) OutlinedTextField(reminderTime,{reminderTime=it},label={Text("Jam alarm (HH:mm)")},singleLine=true)
+                if(reminder) {
+                    OutlinedTextField(reminderTime,{reminderTime=it},label={Text("Jam alarm (HH:mm)")},singleLine=true)
+                    TextButton(onClick={
+                        val p=reminderTime.split(":"); val h=p.getOrNull(0)?.toIntOrNull() ?: 9; val m=p.getOrNull(1)?.toIntOrNull() ?: 0
+                        TimePickerDialog(context,{_,hour,minute->reminderTime=String.format(Locale.US,"%02d:%02d",hour,minute);validation=""},h,m,true).show()
+                    }) { Text("Pilih jam") }
+                }
             }
             if(type=="habit") Row(verticalAlignment=Alignment.CenterVertically) { Checkbox(done,{done=it});Text("Tandai selesai hari ini") }
+            if(validation.isNotBlank()) Text(validation,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
         }
-    },confirmButton={TextButton(enabled=title.isNotBlank(),onClick={onSave(Entry(existing?.id ?: 0,type,title.trim(),body.trim(),due.trim(),priority,done,repeat,reminder,reminderTime))}){Text("Simpan")}},dismissButton={TextButton(onClick=onCancel){Text("Batal")}})
+    },confirmButton={TextButton(enabled=title.isNotBlank(),onClick={
+        val dateValid=try { val f=SimpleDateFormat("yyyy-MM-dd",Locale.US).apply { isLenient=false }; f.parse(due)?.let { f.format(it)==due }==true } catch(_:Exception){false}
+        val timeValid=try { val p=reminderTime.split(":"); p.size==2 && p[0].toInt() in 0..23 && p[1].toInt() in 0..59 } catch(_:Exception){false}
+        when {
+            title.isBlank()->validation="Judul wajib diisi"
+            dateRequired && !dateValid->validation="Tanggal tidak valid. Gunakan YYYY-MM-DD."
+            reminder && (!dateValid || !timeValid)->validation="Tanggal atau jam pengingat tidak valid"
+            else->onSave(Entry(existing?.id ?: 0,type,title.trim(),body.trim(),due.trim(),priority,done,repeat,reminder,reminderTime))
+        }
+    }){Text("Simpan")}},dismissButton={TextButton(onClick=onCancel){Text("Batal")}})
 }
-
 private fun nextDate(date:String, repeat:String):String {
     return try {
         val f=SimpleDateFormat("yyyy-MM-dd",Locale.US); val d=f.parse(date) ?: Date()
