@@ -113,7 +113,13 @@ class ReminderReceiver : BroadcastReceiver() {
 private val tabs = listOf("Home","Tasks","Calendar","Notes","Habits")
 private val kinds = listOf("task","note","habit","goal","important","inbox")
 private fun today(): String = SimpleDateFormat("yyyy-MM-dd",Locale.US).format(Date())
-private fun cancelReminder(context: Context, entry: Entry) {\n    if(entry.id==0L) return\n    val intent=Intent(context,ReminderReceiver::class.java)\n    val pending=PendingIntent.getBroadcast(context,entry.id.toInt(),intent,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)\n    context.getSystemService(AlarmManager::class.java).cancel(pending)\n}\nprivate fun scheduleReminder(context: Context, entry: Entry) {
+private fun cancelReminder(context: Context, entry: Entry) {
+    if(entry.id==0L) return
+    val intent=Intent(context,ReminderReceiver::class.java)
+    val pending=PendingIntent.getBroadcast(context,entry.id.toInt(),intent,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    context.getSystemService(AlarmManager::class.java).cancel(pending)
+}
+private fun scheduleReminder(context: Context, entry: Entry) {
     if(!entry.reminder || entry.due.isBlank()) return
     try {
         val parts=entry.due.split("-")
@@ -204,7 +210,7 @@ private fun KeepLifeRoot(db: KeepDb) {
             val id=db.save(e); val saved=e.copy(id=id); if(saved.reminder) {
                 if(Build.VERSION.SDK_INT>=33 && ContextCompat.checkSelfPermission(context,Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED) requestNotification.launch(Manifest.permission.POST_NOTIFICATIONS)
                 scheduleReminder(context,saved)
-            }
+            } else cancelReminder(context,saved)
             refresh(); showEditor=false; editing=null
         })
         if(info.isNotBlank()) AlertDialog(onDismissRequest={info=""},confirmButton={TextButton(onClick={info=""}){Text("OK")}},text={Text(info)})
@@ -233,7 +239,8 @@ private fun HomeScreen(entries: List<Entry>, onOpen:(Int)->Unit, onEdit:(Entry)-
         Spacer(Modifier.height(12.dp))
         Text("Tugas berikutnya",fontWeight=FontWeight.SemiBold)
         entries.filter{it.kind=="task" && !it.done}.take(4).forEach { e->ListItem(headlineContent={Text(e.title)},supportingContent={Text(if(e.due.isBlank()) "Tanpa tenggat" else e.due)},modifier=Modifier.fillMaxWidth(),trailingContent={IconButton(onClick={onEdit(e)}){Icon(Icons.Outlined.Edit,"Edit")}}) }
-        entries.filter{it.kind=="goal" || it.kind=="important"}.take(4).forEach { e -> ListItem(headlineContent={Text(e.title)},supportingContent={Text(if(e.due.isBlank()) if(e.kind=="goal") "Target" else "Tanggal penting" else e.due)},leadingContent={Icon(if(e.kind=="goal") Icons.Outlined.Flag else Icons.Outlined.Event,null)},modifier=Modifier.fillMaxWidth(),trailingContent={IconButton(onClick={onEdit(e)}){Icon(Icons.Outlined.Edit,"Edit")}}) }\n        TextButton(onClick={onOpen(1)}){Text("Lihat semua tugas")}
+        entries.filter{it.kind=="goal" || it.kind=="important"}.take(4).forEach { e -> ListItem(headlineContent={Text(e.title)},supportingContent={Text(if(e.due.isBlank()) if(e.kind=="goal") "Target" else "Tanggal penting" else e.due)},leadingContent={Icon(if(e.kind=="goal") Icons.Outlined.Flag else Icons.Outlined.Event,null)},modifier=Modifier.fillMaxWidth(),trailingContent={IconButton(onClick={onEdit(e)}){Icon(Icons.Outlined.Edit,"Edit")}}) }
+        TextButton(onClick={onOpen(1)}){Text("Lihat semua tugas")}
     }
 }
 
