@@ -1,0 +1,42 @@
+# KeepLife Roadmap to v1.0.0
+
+This roadmap tracks the work required for a stable Android release. Features are not considered complete until implementation, automated build, and device testing are complete.
+
+## Release milestones
+
+### v0.2.0 — Feature Completion
+- [x] ZIP backup/restore foundation for database, photos, and voice recordings
+- [x] Preserve compatibility with legacy JSON backups
+- [ ] Verify ZIP restore validation and media integrity
+- [ ] Reminder scheduling, recurrence, timezone, and reboot reliability
+- [ ] Habit history, streaks, and statistics
+- [ ] Visual month calendar and date picker
+- [ ] Input and file validation
+
+### v0.5.0 — UI/UX Improvement
+- [ ] Consistent Home, Library, and Settings navigation
+- [ ] Shared design system for spacing, typography, colors, and components
+- [ ] Empty, loading, and error states
+- [ ] Accessibility and small-screen layout review
+- [ ] Performance profiling and navigation smoothness
+
+### v0.8.0 — Beta Testing
+- [ ] Regression test for every feature
+- [ ] Offline and low-storage testing
+- [ ] Database migration and backup/restore testing
+- [ ] Android version/device compatibility testing
+- [ ] Resolve all critical and high-severity defects
+
+### v1.0.0 — Stable Release
+- [ ] Production keystore and release signing
+- [ ] Verify update/install behavior and APK signature
+- [ ] Final QA sign-off
+- [ ] README, privacy/data handling notes, and release notes
+- [ ] Publish stable v1.0.0 APK
+
+## Implementation rules
+1. Work in feature branches; do not overwrite the current stable release during development.
+2. Every feature change must pass GitHub Actions before merge.
+3. Do not mark a feature complete based only on compilation; verify behavior on a real Android device.
+4. Keep user data local by default. Clearly disclose any network-dependent feature.
+5. Never commit signing keys, passwords, or other secrets.
