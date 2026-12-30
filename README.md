@@ -9,11 +9,11 @@ Baseline aplikasi: **0.1.0**. GitHub Actions menambahkan identitas build pada AP
 - Lima tab: Home, Tasks, Calendar, Notes, Habits.
 - CRUD untuk tugas, catatan, kebiasaan, target, tanggal penting, dan brain dump.
 - Tugas memiliki prioritas, tanggal tenggat, pengulangan harian/mingguan/bulanan, dan opsi pengingat.
-- Kalender menampilkan item berdasarkan hari, minggu, atau bulan berjalan.
+- Kalender menampilkan agenda harian, mingguan, dan bulanan berdasarkan tanggal acuan yang dapat diubah.
 - Ringkasan produktivitas dan hitungan item pada halaman Home.
 - Pencarian global pada judul dan isi data.
 - Penyimpanan lokal SQLite; data tetap tersedia tanpa koneksi internet.
-- Ekspor dan impor seluruh data melalui file JSON.
+- Catatan mendukung item checklist yang dapat dicentang.\n- Ekspor dan impor seluruh data melalui file JSON.
 - Tema terang/gelap.
 - Pengingat lokal Android. Android dapat menunda alarm non-exact; ketepatan waktu memerlukan izin exact alarm pada perangkat yang mendukungnya dan izin notifikasi Android 13+.
 
@@ -28,4 +28,4 @@ Baseline aplikasi: **0.1.0**. GitHub Actions menambahkan identitas build pada AP
 GitHub Actions otomatis membangun APK release pada push ke `main` dan mengunggahnya sebagai artifact serta aset GitHub Pre-release. APK saat ini ditandatangani dengan debug keystore untuk sideload/testing. **Jangan gunakan tanda tangan ini untuk rilis Play Store**; distribusi resmi membutuhkan keystore produksi yang disimpan sebagai GitHub Actions secrets.
 
 ## Catatan
-Versi ini merupakan implementasi fungsional tahap awal. Pengingat diatur pada pukul 09.00 untuk tanggal yang dipilih. Kalender saat ini menampilkan rentang hari/minggu/bulan berjalan; pemilih tanggal khusus, checklist terstruktur, pencatatan riwayat kebiasaan harian, dan sinkronisasi lintas perangkat belum tersedia.
+Versi ini merupakan implementasi fungsional tahap awal. Pengingat diatur pada pukul 09.00 untuk tanggal yang dipilih. Kalender saat ini menampilkan rentang hari/minggu/bulan berjalan; pemilih tanggal visual (date picker), riwayat kebiasaan per hari, dan sinkronisasi lintas perangkat belum tersedia.
