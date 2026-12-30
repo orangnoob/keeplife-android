@@ -146,6 +146,7 @@ private fun KeepLifeRoot(db: KeepDb) {
     var addingKind by remember { mutableStateOf("task") }
     var showEditor by remember { mutableStateOf(false) }
     var calendarMode by remember { mutableStateOf("Bulan") }
+    var calendarDate by remember { mutableStateOf(today()) }
     var info by remember { mutableStateOf("") }
     val refresh={ entries=db.all() }
     val requestNotification=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -187,13 +188,14 @@ private fun KeepLifeRoot(db: KeepDb) {
                         refresh()
                     },{cancelReminder(context,it);db.delete(it.id);refresh()})
                     2 -> {
+                        OutlinedTextField(calendarDate,{calendarDate=it},Modifier.fillMaxWidth().padding(horizontal=12.dp),label={Text("Tanggal acuan (YYYY-MM-DD)")},singleLine=true)
                         Row(Modifier.fillMaxWidth().padding(horizontal=12.dp),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                             listOf("Hari","Minggu","Bulan").forEach { m->FilterChip(selected=calendarMode==m,onClick={calendarMode=m},label={Text(m)}) }
                         }
                         val dayEntries=filtered.filter { it.due.isNotBlank() && when(calendarMode) {
-                            "Hari"->it.due==today()
-                            "Minggu"->weekContains(it.due)
-                            else->it.due.startsWith(today().take(7))
+                            "Hari"->it.due==calendarDate
+                            "Minggu"->weekContains(it.due,calendarDate)
+                            else->it.due.startsWith(calendarDate.take(7))
                         }}
                         EntryList(dayEntries,{editing=it;addingKind=it.kind;showEditor=true},{ e, done -> db.save(e.copy(done=done,due=if(e.kind=="habit" && done) today() else if(e.kind=="habit") "" else e.due)); refresh() },{ e -> cancelReminder(context,e); db.delete(e.id); refresh() })
                     }
@@ -321,11 +323,11 @@ private fun nextDate(date:String, repeat:String):String {
         f.format(c.time)
     } catch(_:Exception){today()}
 }
-private fun weekContains(date:String):Boolean {
+private fun weekContains(date:String, reference:String):Boolean {
     return try {
         val f=SimpleDateFormat("yyyy-MM-dd",Locale.US)
         val target=Calendar.getInstance().apply{time=f.parse(date)!!}
-        val now=Calendar.getInstance()
+        val now=Calendar.getInstance().apply{time=f.parse(reference)!!}
         target.get(Calendar.YEAR)==now.get(Calendar.YEAR) && target.get(Calendar.WEEK_OF_YEAR)==now.get(Calendar.WEEK_OF_YEAR)
     } catch(_:Exception){false}
 }
