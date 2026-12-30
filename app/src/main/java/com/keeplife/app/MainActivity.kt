@@ -197,7 +197,7 @@ private fun KeepLifeRoot(db: KeepDb) {
                         EntryList(dayEntries,{editing=it;addingKind=it.kind;showEditor=true},{ e, done -> db.save(e.copy(done=done,due=if(e.kind=="habit" && done) today() else if(e.kind=="habit") "" else e.due)); refresh() },{ e -> cancelReminder(context,e); db.delete(e.id); refresh() })
                     }
                     3 -> EntryList(filtered,{editing=it;addingKind=it.kind;showEditor=true},{ e, done -> db.save(e.copy(done=done)); refresh() },{ e -> db.delete(e.id); refresh() })
-                    4 -> EntryList(filtered,{editing=it;addingKind=it.kind;showEditor=true},{ e, done -> db.save(e.copy(done=done)); refresh() },{ e -> db.delete(e.id); refresh() })
+                    4 -> EntryList(filtered,{editing=it;addingKind=it.kind;showEditor=true},{ e, done -> db.save(e.copy(done=done,due=if(done) today() else "")); refresh() },{ e -> db.delete(e.id); refresh() })
                 }
                 if(tab==0) Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                     AssistChip(onClick={addingKind="goal";showEditor=true},label={Text("Target")},leadingIcon={Icon(Icons.Outlined.Flag,null)})
