@@ -1,6 +1,7 @@
 package com.keeplife.app
 
 import android.Manifest
+import android.app.Activity
 import android.app.AlarmManager
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
@@ -405,7 +406,7 @@ private fun KeepLifeRoot(db: KeepDb) {
     val refresh={ entries=db.all() }
     val requestNotification=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val soundPicker=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if(result.resultCode==ComponentActivity.RESULT_OK) {
+        if(result.resultCode==Activity.RESULT_OK) {
             val picked=result.data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
             context.getSharedPreferences("keeplife_settings",Context.MODE_PRIVATE).edit().putString("notification_sound",picked?.toString() ?: "silent").apply()
             createReminderNotificationChannel(context)
@@ -516,7 +517,7 @@ private fun KeepLifeRoot(db: KeepDb) {
                         OutlinedButton(onClick={
                             val current=context.getSharedPreferences("keeplife_settings",Context.MODE_PRIVATE).getString("notification_sound","")
                             val intent=Intent(RingtoneManager.ACTION_RINGTONE_PICKER).putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE,RingtoneManager.TYPE_NOTIFICATION).putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE,"Pilih suara pengingat").putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT,true).putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT,true)
-                            if(current.isNotBlank() && current!="silent") intent.putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI,Uri.parse(current))
+                            if(!current.isNullOrBlank() && current!="silent") intent.putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI,Uri.parse(current))
                             soundPicker.launch(intent)
                         },modifier=Modifier.fillMaxWidth()) { Icon(Icons.Outlined.NotificationsActive,null);Spacer(Modifier.width(8.dp));Text("Pilih suara notifikasi") }
                         Text("Pastikan izin notifikasi dan alarm diizinkan melalui pengaturan perangkat.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
