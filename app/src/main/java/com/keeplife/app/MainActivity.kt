@@ -74,6 +74,7 @@ private data class HabitLog(val habitId: Long, val date: String)
 private class KeepDb(context: Context) : SQLiteOpenHelper(context, "keeplife.db", null, 3) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE entries(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', due TEXT NOT NULL DEFAULT '', priority INTEGER NOT NULL DEFAULT 1, done INTEGER NOT NULL DEFAULT 0, repeat TEXT NOT NULL DEFAULT 'Tidak', reminder INTEGER NOT NULL DEFAULT 0, reminder_time TEXT NOT NULL DEFAULT '09:00')")
+        db.execSQL("CREATE TABLE habit_logs(habit_id INTEGER NOT NULL, log_date TEXT NOT NULL, PRIMARY KEY(habit_id,log_date))")
     }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if(oldVersion < 2) db.execSQL("ALTER TABLE entries ADD COLUMN reminder_time TEXT NOT NULL DEFAULT '09:00'")
