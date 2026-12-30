@@ -30,6 +30,7 @@ This roadmap tracks the work required for a stable Android release. Features are
 - [ ] Extract reusable visual components and refine category navigation behavior
 - [ ] Standardize spacing, typography, colors, and component shapes across feature screens
 - [ ] Add consistent empty, loading, and error states
+- [x] Align calendar weekday labels with the device locale's first day of week
 - [ ] Accessibility and small-screen layout review
 - [ ] Performance profiling and navigation smoothness
 - Note: UI changes are implementation-in-progress; completion requires CI and real-device verification.
