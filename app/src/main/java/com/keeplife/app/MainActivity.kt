@@ -849,6 +849,12 @@ private fun CalendarMonthView(
     val daysInMonth=month.getActualMaximum(Calendar.DAY_OF_MONTH)
     val offset=(month.get(Calendar.DAY_OF_WEEK)-month.firstDayOfWeek+7)%7
     val cells=(0 until offset).map { 0 }+(1..daysInMonth).toList()
+    val weekdayLabels=(0..6).map { dayOffset ->
+        Calendar.getInstance(Locale("id","ID")).apply {
+            set(Calendar.DAY_OF_WEEK,month.firstDayOfWeek)
+            add(Calendar.DAY_OF_WEEK,dayOffset)
+        }.let { SimpleDateFormat("EEE",Locale("id","ID")).format(it.time).replaceFirstChar { c->c.uppercase() } }
+    }
     val filteredEntries=entries.filter { category=="Semua" || it.kind==when(category){"Tasks"->"task";"Goals"->"goal";else->"important"} }
     val dayEvents=filteredEntries.filter { it.due==selectedDate }
     val weekEvents=filteredEntries.filter { it.due.isNotBlank() && weekContains(it.due,selectedDate) }
@@ -870,7 +876,7 @@ private fun CalendarMonthView(
                 IconButton(onClick={val c=Calendar.getInstance().apply{time=selected;set(Calendar.DAY_OF_MONTH,1);add(Calendar.MONTH,1)};onDateSelected(parser.format(c.time))}) { Icon(Icons.Outlined.ChevronRight,"Bulan berikutnya") }
             }
             Row(Modifier.fillMaxWidth()) {
-                listOf("Min","Sen","Sel","Rab","Kam","Jum","Sab").forEach { Text(it,Modifier.weight(1f),style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant) }
+                weekdayLabels.forEach { Text(it,Modifier.weight(1f),style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             cells.chunked(7).forEach { week ->
                 Row(Modifier.fillMaxWidth()) {
