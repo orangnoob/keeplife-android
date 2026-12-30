@@ -22,11 +22,15 @@ This roadmap tracks the work required for a stable Android release. Features are
 - [ ] Complete editor media-file validation, recurring-reminder edge cases, and full device QA; duplicate-entry prevention and database save error handling are implemented
 
 ### v0.5.0 — UI/UX Improvement
-- [ ] Consistent Home, Library, and Settings navigation
-- [ ] Shared design system for spacing, typography, colors, and components
-- [ ] Empty, loading, and error states
+- [x] First Home dashboard redesign: productivity summary, compact metrics, focus tasks, and Library shortcut
+- [x] First Settings redesign: grouped cards for theme, backup/restore, notifications, and app information
+- [x] Persist light/dark theme preference across app restarts
+- [ ] Refine Library category navigation and reusable visual components
+- [ ] Standardize spacing, typography, colors, and component shapes across feature screens
+- [ ] Add consistent empty, loading, and error states
 - [ ] Accessibility and small-screen layout review
 - [ ] Performance profiling and navigation smoothness
+- Note: UI changes are implementation-in-progress; completion requires CI and real-device verification.
 
 ### v0.8.0 — Beta Testing
 - [ ] Regression test for every feature
