@@ -99,6 +99,14 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+class BootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if(intent.action==Intent.ACTION_BOOT_COMPLETED) {
+            KeepDb(context).all().filter { it.reminder && !it.done }.forEach { scheduleReminder(context,it) }
+        }
+    }
+}
+
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val title=intent.getStringExtra("title") ?: "Pengingat KeepLife"
