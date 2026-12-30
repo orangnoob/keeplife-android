@@ -7,11 +7,15 @@ This roadmap tracks the work required for a stable Android release. Features are
 ### v0.2.0 — Feature Completion
 - [x] ZIP backup/restore foundation for database, photos, and voice recordings
 - [x] Preserve compatibility with legacy JSON backups
-- [ ] Verify ZIP restore validation, transactional safety, and media integrity on device
+- [x] Add ZIP metadata (format, creation timestamp, entry count), duplicate/path checks, archive entry and 100 MB limits, and required-media validation
+- [x] Stage restored media and remove newly written files if database import fails; validate imported records before replacing database content
+- [ ] Verify ZIP restore validation, transactional safety, backup size/date display, and media integrity on device
 - [x] Initial reminder scheduling, recurrence, snooze/dismiss, reboot, and timezone rescheduling implementation (device/permission QA pending)
 - [x] Habit completion history persisted in SQLite; backup/restore includes history; daily/weekly/monthly frequency options; streak and 30-day completion summary (period-based streak/statistics QA pending)
 - [x] Initial visual month calendar, month navigation, date picker, agenda indicators, day/week views, and category filters (build/device QA pending)
-- [ ] Complete input/file validation; duplicate-entry prevention and database save error handling implemented (remaining media/backup validation and device QA pending)
+- [x] Validate imported entry kinds, titles, dates, reminder times, recurrence values, and habit-log dates before database replacement
+- [x] Add delete confirmation and remove deleted voice/photo memo files
+- [ ] Complete editor media-file validation, recurring-reminder edge cases, and full device QA; duplicate-entry prevention and database save error handling are implemented
 
 ### v0.5.0 — UI/UX Improvement
 - [ ] Consistent Home, Library, and Settings navigation
