@@ -208,9 +208,13 @@ class ReminderReceiver : BroadcastReceiver() {
         val id=intent.getIntExtra("id",0).toLong()
         val entry=KeepDb(context).all().firstOrNull { it.id==id } ?: return
         if(entry.done || !entry.reminder) return
+        val snoozeIntent=PendingIntent.getBroadcast(context,id.toInt(),Intent(context,SnoozeReceiver::class.java).putExtra("id",id.toInt()),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val dismissIntent=PendingIntent.getBroadcast(context,id.toInt()+100000,Intent(context,DismissReminderReceiver::class.java).putExtra("id",id.toInt()),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val notification=NotificationCompat.Builder(context,"keeplife_reminders")
             .setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("KeepLife")
-            .setContentText(entry.title).setPriority(NotificationCompat.PRIORITY_HIGH).setAutoCancel(true).build()
+            .setContentText(entry.title).setPriority(NotificationCompat.PRIORITY_HIGH).setAutoCancel(true)
+            .addAction(android.R.drawable.ic_lock_idle_alarm,"Tunda 10 menit",snoozeIntent)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel,"Selesai",dismissIntent).build()
         if(Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context,Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED)
             ContextCompat.getSystemService(context,NotificationManager::class.java)?.notify(id.toInt(),notification)
         if(entry.repeat!="Tidak") {
@@ -218,6 +222,26 @@ class ReminderReceiver : BroadcastReceiver() {
             KeepDb(context).save(next)
             scheduleReminder(context,next)
         }
+    }
+}
+
+
+class SnoozeReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val id=intent.getIntExtra("id",0)
+        if(id==0) return
+        val alarmIntent=Intent(context,ReminderReceiver::class.java).putExtra("id",id)
+        val pending=PendingIntent.getBroadcast(context,id,alarmIntent,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val trigger=System.currentTimeMillis()+10*60*1000L
+        val alarm=context.getSystemService(AlarmManager::class.java)
+        if(Build.VERSION.SDK_INT>=31 && alarm.canScheduleExactAlarms()) alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,trigger,pending)
+        else alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,trigger,pending)
+    }
+}
+class DismissReminderReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val id=intent.getIntExtra("id",0)
+        ContextCompat.getSystemService(context,NotificationManager::class.java)?.cancel(id)
     }
 }
 
