@@ -113,7 +113,7 @@ class ReminderReceiver : BroadcastReceiver() {
 private val tabs = listOf("Home","Tasks","Calendar","Notes","Habits")
 private val kinds = listOf("task","note","habit","goal","important","inbox")
 private fun today(): String = SimpleDateFormat("yyyy-MM-dd",Locale.US).format(Date())
-private fun scheduleReminder(context: Context, entry: Entry) {
+private fun cancelReminder(context: Context, entry: Entry) {\n    if(entry.id==0L) return\n    val intent=Intent(context,ReminderReceiver::class.java)\n    val pending=PendingIntent.getBroadcast(context,entry.id.toInt(),intent,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)\n    context.getSystemService(AlarmManager::class.java).cancel(pending)\n}\nprivate fun scheduleReminder(context: Context, entry: Entry) {
     if(!entry.reminder || entry.due.isBlank()) return
     try {
         val parts=entry.due.split("-")
@@ -178,7 +178,7 @@ private fun KeepLifeRoot(db: KeepDb) {
                         db.save(e.copy(done=done))
                         if(done && e.repeat!="Tidak") db.save(e.copy(id=0,done=false,due=nextDate(e.due,e.repeat)))
                         refresh()
-                    },{db.delete(it.id);refresh()})
+                    },{cancelReminder(context,it);db.delete(it.id);refresh()})
                     2 -> {
                         Row(Modifier.fillMaxWidth().padding(horizontal=12.dp),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                             listOf("Hari","Minggu","Bulan").forEach { m->FilterChip(selected=calendarMode==m,onClick={calendarMode=m},label={Text(m)}) }
@@ -188,7 +188,7 @@ private fun KeepLifeRoot(db: KeepDb) {
                             "Minggu"->weekContains(it.due)
                             else->it.due.startsWith(today().take(7))
                         }}
-                        EntryList(dayEntries,{editing=it;addingKind=it.kind;showEditor=true},{ e, done -> db.save(e.copy(done=done)); refresh() },{ e -> db.delete(e.id); refresh() })
+                        EntryList(dayEntries,{editing=it;addingKind=it.kind;showEditor=true},{ e, done -> db.save(e.copy(done=done,due=if(e.kind=="habit" && done) today() else if(e.kind=="habit") "" else e.due)); refresh() },{ e -> cancelReminder(context,e); db.delete(e.id); refresh() })
                     }
                     3 -> EntryList(filtered,{editing=it;addingKind=it.kind;showEditor=true},{ e, done -> db.save(e.copy(done=done)); refresh() },{ e -> db.delete(e.id); refresh() })
                     4 -> EntryList(filtered,{editing=it;addingKind=it.kind;showEditor=true},{ e, done -> db.save(e.copy(done=done)); refresh() },{ e -> db.delete(e.id); refresh() })
@@ -233,7 +233,7 @@ private fun HomeScreen(entries: List<Entry>, onOpen:(Int)->Unit, onEdit:(Entry)-
         Spacer(Modifier.height(12.dp))
         Text("Tugas berikutnya",fontWeight=FontWeight.SemiBold)
         entries.filter{it.kind=="task" && !it.done}.take(4).forEach { e->ListItem(headlineContent={Text(e.title)},supportingContent={Text(if(e.due.isBlank()) "Tanpa tenggat" else e.due)},modifier=Modifier.fillMaxWidth(),trailingContent={IconButton(onClick={onEdit(e)}){Icon(Icons.Outlined.Edit,"Edit")}}) }
-        TextButton(onClick={onOpen(1)}){Text("Lihat semua tugas")}
+        entries.filter{it.kind=="goal" || it.kind=="important"}.take(4).forEach { e -> ListItem(headlineContent={Text(e.title)},supportingContent={Text(if(e.due.isBlank()) if(e.kind=="goal") "Target" else "Tanggal penting" else e.due)},leadingContent={Icon(if(e.kind=="goal") Icons.Outlined.Flag else Icons.Outlined.Event,null)},modifier=Modifier.fillMaxWidth(),trailingContent={IconButton(onClick={onEdit(e)}){Icon(Icons.Outlined.Edit,"Edit")}}) }\n        TextButton(onClick={onOpen(1)}){Text("Lihat semua tugas")}
     }
 }
 
@@ -244,7 +244,7 @@ private fun EntryList(entries: List<Entry>, onEdit:(Entry)->Unit, onToggle:(Entr
         items(entries,key={it.id}) { e->
             Card(shape=RoundedCornerShape(17.dp),modifier=Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(start=8.dp,end=4.dp,top=7.dp,bottom=7.dp),verticalAlignment=Alignment.CenterVertically) {
-                    if(e.kind=="task" || e.kind=="habit") Checkbox(e.done,{onToggle(e,it)})
+                    if(e.kind=="task" || e.kind=="habit") Checkbox(if(e.kind=="habit") e.done && e.due==today() else e.done,{onToggle(e,it)})
                     Column(Modifier.weight(1f).padding(vertical=5.dp)) {
                         Text(e.title,fontWeight=FontWeight.Medium)
                         val detail=listOf(e.due,if(e.kind=="task") "Prioritas ${e.priority}" else "",e.repeat.takeIf{it!="Tidak"} ?: "").filter{it.isNotBlank()}.joinToString(" · ")
