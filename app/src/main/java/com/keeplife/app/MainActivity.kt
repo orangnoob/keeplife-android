@@ -1020,8 +1020,12 @@ private fun EntryEditor(existing: Entry?, kind: String, onCancel:()->Unit, onSav
     AlertDialog(onDismissRequest=onCancel,title={Text(if(existing==null) "Tambah $label" else "Edit $label")},text={
         Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(title,{title=it;validation=""},label={Text("Judul")},singleLine=true)
-            OutlinedTextField(body,{body=it},label={Text(if(type=="note") "Isi catatan / checklist" else "Deskripsi (opsional)")},minLines=2)
-            if(type=="note") TextButton(onClick={body=if(body.isBlank()) "[ ] " else body.trimEnd()+"\n[ ] "}) { Text("Tambah item checklist") }
+            if(type!="voice" && type!="photo") {
+                OutlinedTextField(body,{body=it},label={Text(if(type=="note") "Isi catatan / checklist" else "Deskripsi (opsional)")},minLines=2)
+                if(type=="note") TextButton(onClick={body=if(body.isBlank()) "[ ] " else body.trimEnd()+"\n[ ] "}) { Text("Tambah item checklist") }
+            } else {
+                Text(if(type=="voice") "File rekaman dikelola otomatis oleh aplikasi." else "File foto dikelola otomatis oleh aplikasi.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             if(dateRequired) {
                 OutlinedTextField(due,{due=it;validation=""},label={Text("Tanggal (YYYY-MM-DD)")},singleLine=true)
                 TextButton(onClick={
@@ -1091,7 +1095,8 @@ private fun EntryEditor(existing: Entry?, kind: String, onCancel:()->Unit, onSav
             title.isBlank()->validation="Judul wajib diisi"
             dateRequired && !dateValid->validation="Tanggal tidak valid. Gunakan YYYY-MM-DD."
             reminder && (!dateValid || !timeValid)->validation="Tanggal atau jam pengingat tidak valid"
-            else->onSave(Entry(existing?.id ?: 0,type,title.trim(),body.trim(),due.trim(),priority,done,if(type=="habit" && repeat=="Tidak") "Harian" else repeat,reminder,reminderTime))
+            (type=="voice" || type=="photo") && (existing==null || existing.body.isBlank() || !File(existing.body).isFile || File(existing.body).length()<=0L)->validation="File media tidak ditemukan atau kosong. Tambahkan ulang media tersebut."
+            else->onSave(Entry(existing?.id ?: 0,type,title.trim(),if(type=="voice" || type=="photo") existing?.body.orEmpty() else body.trim(),due.trim(),priority,done,if(type=="habit" && repeat=="Tidak") "Harian" else repeat,reminder,reminderTime))
         }
     }){Text("Simpan")}},dismissButton={TextButton(onClick=onCancel){Text("Batal")}})
 }
