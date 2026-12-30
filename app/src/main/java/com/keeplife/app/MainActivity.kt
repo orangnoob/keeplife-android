@@ -560,7 +560,7 @@ private fun EntryEditor(existing: Entry?, kind: String, onCancel:()->Unit, onSav
     var body by remember(existing) { mutableStateOf(existing?.body ?: "") }
     var due by remember(existing) { mutableStateOf(existing?.due ?: if(kind=="task" || kind=="important" || kind=="goal") today() else "") }
     var priority by remember(existing) { mutableIntStateOf(existing?.priority ?: 2) }
-    var repeat by remember(existing) { mutableStateOf(existing?.repeat ?: "Tidak") }
+    var repeat by remember(existing) { mutableStateOf(existing?.repeat ?: if(kind=="habit") "Harian" else "Tidak") }
     var done by remember(existing) { mutableStateOf(existing?.done ?: false) }
     var reminder by remember(existing) { mutableStateOf(existing?.reminder ?: false) }
     var reminderTime by remember(existing) { mutableStateOf(existing?.reminderTime ?: "09:00") }
@@ -601,7 +601,19 @@ private fun EntryEditor(existing: Entry?, kind: String, onCancel:()->Unit, onSav
                     }) { Text("Pilih jam") }
                 }
             }
-            if(type=="habit") Row(verticalAlignment=Alignment.CenterVertically) { Checkbox(done,{done=it});Text("Tandai selesai hari ini") }
+            if(type=="habit") {
+                var habitExpanded by remember { mutableStateOf(false) }
+                ExposedDropdownMenuBox(expanded=habitExpanded,onExpandedChange={habitExpanded=!habitExpanded}) {
+                    OutlinedTextField(repeat,{repeat=it},readOnly=true,label={Text("Frekuensi habit")},modifier=Modifier.menuAnchor().fillMaxWidth())
+                    ExposedDropdownMenu(expanded=habitExpanded,onDismissRequest={habitExpanded=false}) {
+                        listOf("Harian","Mingguan","Bulanan").forEach { value -> DropdownMenuItem(text={Text(value)},onClick={repeat=value;habitExpanded=false}) }
+                    }
+                }
+                if(repeat=="Mingguan") {
+                    Text("Target mingguan: $priority hari")
+                    Slider(value=priority.coerceIn(1,7).toFloat(),onValueChange={priority=it.toInt().coerceIn(1,7)},valueRange=1f..7f,steps=5)
+                }
+            }
             if(validation.isNotBlank()) Text(validation,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
         }
     },confirmButton={TextButton(enabled=title.isNotBlank(),onClick={
@@ -611,7 +623,7 @@ private fun EntryEditor(existing: Entry?, kind: String, onCancel:()->Unit, onSav
             title.isBlank()->validation="Judul wajib diisi"
             dateRequired && !dateValid->validation="Tanggal tidak valid. Gunakan YYYY-MM-DD."
             reminder && (!dateValid || !timeValid)->validation="Tanggal atau jam pengingat tidak valid"
-            else->onSave(Entry(existing?.id ?: 0,type,title.trim(),body.trim(),due.trim(),priority,done,repeat,reminder,reminderTime))
+            else->onSave(Entry(existing?.id ?: 0,type,title.trim(),body.trim(),due.trim(),priority,done,if(type=="habit" && repeat=="Tidak") "Harian" else repeat,reminder,reminderTime))
         }
     }){Text("Simpan")}},dismissButton={TextButton(onClick=onCancel){Text("Batal")}})
 }
