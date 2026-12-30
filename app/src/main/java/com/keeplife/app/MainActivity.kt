@@ -305,7 +305,9 @@ private fun createReminderNotificationChannel(context: Context) {
         val manager=context.getSystemService(NotificationManager::class.java)
         val sound=context.getSharedPreferences("keeplife_settings",Context.MODE_PRIVATE).getString("notification_sound","") ?: ""
         val channel=NotificationChannel(reminderChannelId(context),"Pengingat KeepLife",NotificationManager.IMPORTANCE_DEFAULT)
-        if(sound.isNotBlank()) channel.setSound(Uri.parse(sound),AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+        val audioAttributes=AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
+        if(sound=="silent") channel.setSound(null,audioAttributes)
+        else if(sound.isNotBlank()) channel.setSound(Uri.parse(sound),audioAttributes)
         manager.createNotificationChannel(channel)
     }
 }
@@ -405,7 +407,7 @@ private fun KeepLifeRoot(db: KeepDb) {
     val soundPicker=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if(result.resultCode==ComponentActivity.RESULT_OK) {
             val picked=result.data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
-            context.getSharedPreferences("keeplife_settings",Context.MODE_PRIVATE).edit().putString("notification_sound",picked?.toString().orEmpty()).apply()
+            context.getSharedPreferences("keeplife_settings",Context.MODE_PRIVATE).edit().putString("notification_sound",picked?.toString() ?: "silent").apply()
             createReminderNotificationChannel(context)
             info="Suara notifikasi berhasil diperbarui"
         }
@@ -514,7 +516,7 @@ private fun KeepLifeRoot(db: KeepDb) {
                         OutlinedButton(onClick={
                             val current=context.getSharedPreferences("keeplife_settings",Context.MODE_PRIVATE).getString("notification_sound","")
                             val intent=Intent(RingtoneManager.ACTION_RINGTONE_PICKER).putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE,RingtoneManager.TYPE_NOTIFICATION).putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE,"Pilih suara pengingat").putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT,true).putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT,true)
-                            if(current.isNotBlank()) intent.putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI,Uri.parse(current))
+                            if(current.isNotBlank() && current!="silent") intent.putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI,Uri.parse(current))
                             soundPicker.launch(intent)
                         },modifier=Modifier.fillMaxWidth()) { Icon(Icons.Outlined.NotificationsActive,null);Spacer(Modifier.width(8.dp));Text("Pilih suara notifikasi") }
                         Text("Pastikan izin notifikasi dan alarm diizinkan melalui pengaturan perangkat.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
