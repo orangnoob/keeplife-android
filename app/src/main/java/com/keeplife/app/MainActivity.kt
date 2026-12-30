@@ -111,17 +111,31 @@ private class KeepDb(context: Context) : SQLiteOpenHelper(context, "keeplife.db"
     }
     fun exportJson(): String {
         val array = JSONArray()
-        all().forEach { e -> array.put(JSONObject().put("kind",e.kind).put("title",e.title).put("body",e.body).put("due",e.due).put("priority",e.priority).put("done",e.done).put("repeat",e.repeat).put("reminder",e.reminder).put("reminderTime",e.reminderTime)) }
-        return JSONObject().put("format","keeplife-backup-v1").put("entries",array).toString(2)
+        all().forEach { e -> array.put(JSONObject().put("id",e.id).put("kind",e.kind).put("title",e.title).put("body",e.body).put("due",e.due).put("priority",e.priority).put("done",e.done).put("repeat",e.repeat).put("reminder",e.reminder).put("reminderTime",e.reminderTime)) }
+        val logs=JSONArray()
+        all().filter { it.kind=="habit" }.forEach { habit -> habitDates(habit.id).forEach { date -> logs.put(JSONObject().put("habitId",habit.id).put("date",date)) } }
+        return JSONObject().put("format","keeplife-backup-v1").put("entries",array).put("habitLogs",logs).toString(2)
     }
     fun importJson(raw: String) {
-        val arr = JSONObject(raw).getJSONArray("entries")
+        val root=JSONObject(raw)
+        val arr=root.getJSONArray("entries")
         writableDatabase.beginTransaction()
         try {
+            writableDatabase.delete("habit_logs",null,null)
             writableDatabase.delete("entries",null,null)
+            val idMap=HashMap<Long,Long>()
             for(i in 0 until arr.length()) {
                 val o=arr.getJSONObject(i)
-                save(Entry(kind=o.getString("kind"),title=o.getString("title"),body=o.optString("body"),due=o.optString("due"),priority=o.optInt("priority",1),done=o.optBoolean("done"),repeat=o.optString("repeat","Tidak"),reminder=o.optBoolean("reminder"),reminderTime=o.optString("reminderTime","09:00")))
+                val oldId=o.optLong("id",0L)
+                val newId=save(Entry(kind=o.getString("kind"),title=o.getString("title"),body=o.optString("body"),due=o.optString("due"),priority=o.optInt("priority",1),done=o.optBoolean("done"),repeat=o.optString("repeat","Tidak"),reminder=o.optBoolean("reminder"),reminderTime=o.optString("reminderTime","09:00")))
+                if(oldId>0L) idMap[oldId]=newId
+            }
+            val logs=root.optJSONArray("habitLogs") ?: JSONArray()
+            for(i in 0 until logs.length()) {
+                val log=logs.getJSONObject(i)
+                val mapped=idMap[log.optLong("habitId",0L)] ?: continue
+                val date=log.optString("date")
+                if(isValidDate(date)) writableDatabase.execSQL("INSERT OR IGNORE INTO habit_logs(habit_id,log_date) VALUES(?,?)",arrayOf(mapped,date))
             }
             writableDatabase.setTransactionSuccessful()
         } finally { writableDatabase.endTransaction() }
