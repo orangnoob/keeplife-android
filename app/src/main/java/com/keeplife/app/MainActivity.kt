@@ -70,7 +70,13 @@ private class KeepDb(context: Context) : SQLiteOpenHelper(context, "keeplife.db"
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE entries(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', due TEXT NOT NULL DEFAULT '', priority INTEGER NOT NULL DEFAULT 1, done INTEGER NOT NULL DEFAULT 0, repeat TEXT NOT NULL DEFAULT 'Tidak', reminder INTEGER NOT NULL DEFAULT 0, reminder_time TEXT NOT NULL DEFAULT '09:00')")
     }
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) { if(oldVersion < 2) db.execSQL("ALTER TABLE entries ADD COLUMN reminder_time TEXT NOT NULL DEFAULT '09:00'") }
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if(oldVersion < 2) db.execSQL("ALTER TABLE entries ADD COLUMN reminder_time TEXT NOT NULL DEFAULT '09:00'")
+        if(oldVersion < 3) {
+            db.execSQL("CREATE TABLE habit_logs(habit_id INTEGER NOT NULL, log_date TEXT NOT NULL, PRIMARY KEY(habit_id,log_date))")
+            db.execSQL("INSERT OR IGNORE INTO habit_logs(habit_id,log_date) SELECT id,CASE WHEN due='' THEN date('now','localtime') ELSE due END FROM entries WHERE kind='habit' AND done=1")
+        }
+    }
     fun all(): List<Entry> {
         val result = mutableListOf<Entry>()
         readableDatabase.rawQuery("SELECT id,kind,title,body,due,priority,done,repeat,reminder,reminder_time FROM entries ORDER BY due,title", null).use { c ->
@@ -87,7 +93,22 @@ private class KeepDb(context: Context) : SQLiteOpenHelper(context, "keeplife.db"
             writableDatabase.update("entries",values,"id=?", arrayOf(e.id.toString())); e.id
         }
     }
-    fun delete(id: Long) { writableDatabase.delete("entries","id=?", arrayOf(id.toString())) }
+    fun delete(id: Long) {
+        writableDatabase.delete("habit_logs","habit_id=?",arrayOf(id.toString()))
+        writableDatabase.delete("entries","id=?",arrayOf(id.toString()))
+    }
+    fun habitDates(habitId: Long): List<String> {
+        val dates=mutableListOf<String>()
+        readableDatabase.rawQuery("SELECT log_date FROM habit_logs WHERE habit_id=? ORDER BY log_date",arrayOf(habitId.toString())).use { c -> while(c.moveToNext()) dates += c.getString(0) }
+        return dates
+    }
+    fun setHabitDone(habitId: Long, date: String, done: Boolean) {
+        if(done) writableDatabase.execSQL("INSERT OR IGNORE INTO habit_logs(habit_id,log_date) VALUES(?,?)",arrayOf(habitId,date))
+        else writableDatabase.delete("habit_logs","habit_id=? AND log_date=?",arrayOf(habitId.toString(),date))
+        val latest=habitDates(habitId).lastOrNull().orEmpty()
+        val entry=all().firstOrNull { it.id==habitId } ?: return
+        save(entry.copy(done=latest==today(),due=latest))
+    }
     fun exportJson(): String {
         val array = JSONArray()
         all().forEach { e -> array.put(JSONObject().put("kind",e.kind).put("title",e.title).put("body",e.body).put("due",e.due).put("priority",e.priority).put("done",e.done).put("repeat",e.repeat).put("reminder",e.reminder).put("reminderTime",e.reminderTime)) }
