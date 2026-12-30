@@ -178,7 +178,8 @@ private fun KeepLifeRoot(db: KeepDb) {
                     1->e.kind=="task"; 2->e.kind=="important" || (e.kind=="task" && e.due.isNotBlank())
                     3->e.kind=="note" || e.kind=="inbox"; 4->e.kind=="habit"; else->true
                 }}
-                when(tab) {
+                if(search.isNotBlank()) EntryList(entries.filter { (it.title+" "+it.body).contains(search,true) },{editing=it;addingKind=it.kind;showEditor=true},{ e, done -> db.save(e.copy(done=done,due=if(e.kind=="habit" && done) today() else if(e.kind=="habit") "" else e.due)); refresh() },{ e -> cancelReminder(context,e); db.delete(e.id); refresh() })
+                else when(tab) {
                     0 -> HomeScreen(entries, onOpen={tab=it}, onEdit={editing=it;addingKind=it.kind;showEditor=true})
                     1 -> EntryList(filtered,{editing=it;addingKind=it.kind;showEditor=true},{e,done->
                         db.save(e.copy(done=done))
