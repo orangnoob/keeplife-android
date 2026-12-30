@@ -14,6 +14,11 @@ import android.database.sqlite.SQLiteOpenHelper
 import android.os.Build
 import android.os.Bundle
 import android.net.Uri
+import android.media.MediaRecorder
+import android.media.MediaPlayer
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -45,25 +50,25 @@ import java.util.Locale
 private data class Entry(
     val id: Long = 0, val kind: String, val title: String, val body: String = "",
     val due: String = "", val priority: Int = 1, val done: Boolean = false,
-    val repeat: String = "Tidak", val reminder: Boolean = false
+    val repeat: String = "Tidak", val reminder: Boolean = false, val reminderTime: String = "09:00"
 )
 
-private class KeepDb(context: Context) : SQLiteOpenHelper(context, "keeplife.db", null, 1) {
+private class KeepDb(context: Context) : SQLiteOpenHelper(context, "keeplife.db", null, 2) {
     override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE entries(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', due TEXT NOT NULL DEFAULT '', priority INTEGER NOT NULL DEFAULT 1, done INTEGER NOT NULL DEFAULT 0, repeat TEXT NOT NULL DEFAULT 'Tidak', reminder INTEGER NOT NULL DEFAULT 0)")
+        db.execSQL("CREATE TABLE entries(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', due TEXT NOT NULL DEFAULT '', priority INTEGER NOT NULL DEFAULT 1, done INTEGER NOT NULL DEFAULT 0, repeat TEXT NOT NULL DEFAULT 'Tidak', reminder INTEGER NOT NULL DEFAULT 0, reminder_time TEXT NOT NULL DEFAULT '09:00')")
     }
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) { if(oldVersion < 2) db.execSQL("ALTER TABLE entries ADD COLUMN reminder_time TEXT NOT NULL DEFAULT '09:00'") }
     fun all(): List<Entry> {
         val result = mutableListOf<Entry>()
-        readableDatabase.rawQuery("SELECT id,kind,title,body,due,priority,done,repeat,reminder FROM entries ORDER BY due,title", null).use { c ->
-            while (c.moveToNext()) result += Entry(c.getLong(0),c.getString(1),c.getString(2),c.getString(3),c.getString(4),c.getInt(5),c.getInt(6)==1,c.getString(7),c.getInt(8)==1)
+        readableDatabase.rawQuery("SELECT id,kind,title,body,due,priority,done,repeat,reminder,reminder_time FROM entries ORDER BY due,title", null).use { c ->
+            while (c.moveToNext()) result += Entry(c.getLong(0),c.getString(1),c.getString(2),c.getString(3),c.getString(4),c.getInt(5),c.getInt(6)==1,c.getString(7),c.getInt(8)==1,c.getString(9))
         }
         return result
     }
     fun save(e: Entry): Long {
         val values = android.content.ContentValues().apply {
             put("kind",e.kind); put("title",e.title); put("body",e.body); put("due",e.due)
-            put("priority",e.priority); put("done",if(e.done) 1 else 0); put("repeat",e.repeat); put("reminder",if(e.reminder) 1 else 0)
+            put("priority",e.priority); put("done",if(e.done) 1 else 0); put("repeat",e.repeat); put("reminder",if(e.reminder) 1 else 0); put("reminder_time",e.reminderTime)
         }
         return if(e.id == 0L) writableDatabase.insert("entries",null,values) else {
             writableDatabase.update("entries",values,"id=?", arrayOf(e.id.toString())); e.id
@@ -72,7 +77,7 @@ private class KeepDb(context: Context) : SQLiteOpenHelper(context, "keeplife.db"
     fun delete(id: Long) { writableDatabase.delete("entries","id=?", arrayOf(id.toString())) }
     fun exportJson(): String {
         val array = JSONArray()
-        all().forEach { e -> array.put(JSONObject().put("kind",e.kind).put("title",e.title).put("body",e.body).put("due",e.due).put("priority",e.priority).put("done",e.done).put("repeat",e.repeat).put("reminder",e.reminder)) }
+        all().forEach { e -> array.put(JSONObject().put("kind",e.kind).put("title",e.title).put("body",e.body).put("due",e.due).put("priority",e.priority).put("done",e.done).put("repeat",e.repeat).put("reminder",e.reminder).put("reminderTime",e.reminderTime)) }
         return JSONObject().put("format","keeplife-backup-v1").put("entries",array).toString(2)
     }
     fun importJson(raw: String) {
@@ -82,7 +87,7 @@ private class KeepDb(context: Context) : SQLiteOpenHelper(context, "keeplife.db"
             writableDatabase.delete("entries",null,null)
             for(i in 0 until arr.length()) {
                 val o=arr.getJSONObject(i)
-                save(Entry(kind=o.getString("kind"),title=o.getString("title"),body=o.optString("body"),due=o.optString("due"),priority=o.optInt("priority",1),done=o.optBoolean("done"),repeat=o.optString("repeat","Tidak"),reminder=o.optBoolean("reminder")))
+                save(Entry(kind=o.getString("kind"),title=o.getString("title"),body=o.optString("body"),due=o.optString("due"),priority=o.optInt("priority",1),done=o.optBoolean("done"),repeat=o.optString("repeat","Tidak"),reminder=o.optBoolean("reminder"),reminderTime=o.optString("reminderTime","09:00")))
             }
             writableDatabase.setTransactionSuccessful()
         } finally { writableDatabase.endTransaction() }
@@ -126,7 +131,7 @@ class ReminderReceiver : BroadcastReceiver() {
     }
 }
 
-private val tabs = listOf("Home","Tasks","Calendar","Notes","Habits")
+private val tabs = listOf("Home","Tasks","Calendar","Notes","Habits","Journal")
 private val kinds = listOf("task","note","habit","goal","important","inbox")
 private fun today(): String = SimpleDateFormat("yyyy-MM-dd",Locale.US).format(Date())
 private fun cancelReminder(context: Context, entry: Entry) {
@@ -140,7 +145,7 @@ private fun scheduleReminder(context: Context, entry: Entry) {
     try {
         val parts=entry.due.split("-")
         if(parts.size!=3) return
-        val cal=Calendar.getInstance().apply { set(parts[0].toInt(),parts[1].toInt()-1,parts[2].toInt(),9,0,0); set(Calendar.MILLISECOND,0) }
+        val cal=Calendar.getInstance().apply { set(parts[0].toInt(),parts[1].toInt()-1,parts[2].toInt(),entry.reminderTime.substringBefore(":").toInt(),entry.reminderTime.substringAfter(":").toInt(),0); set(Calendar.MILLISECOND,0) }
         if(cal.timeInMillis <= System.currentTimeMillis()) return
         val intent=Intent(context,ReminderReceiver::class.java).putExtra("title",entry.title).putExtra("id",entry.id.toInt())
         val pending=PendingIntent.getBroadcast(context,entry.id.toInt(),intent,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
@@ -181,11 +186,11 @@ private fun KeepLifeRoot(db: KeepDb) {
                 IconButton(onClick={import.launch(arrayOf("application/json","text/*"))}) { Icon(Icons.Outlined.FileUpload,"Restore") }
             }) },
             bottomBar={ NavigationBar { tabs.forEachIndexed { i,label ->
-                val icon=when(i){0->Icons.Outlined.Home;1->Icons.Outlined.CheckCircle;2->Icons.Outlined.CalendarMonth;3->Icons.Outlined.StickyNote2;else->Icons.Outlined.Repeat}
+                val icon=when(i){0->Icons.Outlined.Home;1->Icons.Outlined.CheckCircle;2->Icons.Outlined.CalendarMonth;3->Icons.Outlined.StickyNote2;4->Icons.Outlined.Repeat;else->Icons.Outlined.Book}
                 NavigationBarItem(selected=tab==i,onClick={tab=i},icon={Icon(icon,label)},label={Text(label)})
             } } },
             floatingActionButton={ FloatingActionButton(onClick={
-                addingKind=when(tab){1->"task";2->"important";3->"note";4->"habit";else->"task"}
+                addingKind=when(tab){1->"task";2->"important";3->"note";4->"habit";5->"journal";else->"task"}
                 editing=null; showEditor=true
             }) { Icon(Icons.Outlined.Add,"Tambah") } }
         ) { padding ->
@@ -193,7 +198,7 @@ private fun KeepLifeRoot(db: KeepDb) {
                 OutlinedTextField(search,{search=it},Modifier.fillMaxWidth().padding(horizontal=16.dp, vertical=8.dp),placeholder={Text("Cari semua data...")},leadingIcon={Icon(Icons.Outlined.Search,null)},singleLine=true)
                 val filtered=entries.filter { e -> (search.isBlank() || (e.title+" "+e.body).contains(search,true)) && when(tab) {
                     1->e.kind=="task"; 2->e.kind=="important" || (e.kind=="task" && e.due.isNotBlank())
-                    3->e.kind=="note" || e.kind=="inbox"; 4->e.kind=="habit"; else->true
+                    3->e.kind=="note" || e.kind=="inbox"; 4->e.kind=="habit"; 5->e.kind=="journal" || e.kind=="voice" || e.kind=="photo"; else->true
                 }}
                 if(search.isNotBlank()) EntryList(entries.filter { (it.title+" "+it.body).contains(search,true) },{editing=it;addingKind=it.kind;showEditor=true},{ e, done -> db.save(e.copy(done=done,due=if(e.kind=="habit" && done) today() else if(e.kind=="habit") "" else e.due)); refresh() },{ e -> cancelReminder(context,e); db.delete(e.id); refresh() })
                 else when(tab) {
@@ -209,6 +214,7 @@ private fun KeepLifeRoot(db: KeepDb) {
                         refresh()
                     },{cancelReminder(context,it);db.delete(it.id);refresh()})
                     2 -> {
+                        GlobalCalendarEvents()
                         OutlinedTextField(calendarDate,{calendarDate=it},Modifier.fillMaxWidth().padding(horizontal=12.dp),label={Text("Tanggal acuan (YYYY-MM-DD)")},singleLine=true)
                         Row(Modifier.fillMaxWidth().padding(horizontal=12.dp),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                             listOf("Hari","Minggu","Bulan").forEach { m->FilterChip(selected=calendarMode==m,onClick={calendarMode=m},label={Text(m)}) }
@@ -222,6 +228,7 @@ private fun KeepLifeRoot(db: KeepDb) {
                     }
                     3 -> EntryList(filtered,{editing=it;addingKind=it.kind;showEditor=true},{ e, done -> db.save(e.copy(done=done)); refresh() },{ e -> db.delete(e.id); refresh() })
                     4 -> EntryList(filtered,{editing=it;addingKind=it.kind;showEditor=true},{ e, done -> db.save(e.copy(done=done,due=if(done) today() else "")); refresh() },{ e -> db.delete(e.id); refresh() })
+                    5 -> JournalScreen(entries.filter { it.kind=="journal" || it.kind=="voice" || it.kind=="photo" }, onEdit={editing=it;addingKind=it.kind;showEditor=true}, onDelete={db.delete(it.id);refresh()}, onSaveMedia={kind,title,path->db.save(Entry(kind=kind,title=title,body=path,due=today()));refresh()})
                 }
                 if(tab==0) Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                     AssistChip(onClick={addingKind="goal";showEditor=true},label={Text("Target")},leadingIcon={Icon(Icons.Outlined.Flag,null)})
@@ -294,7 +301,7 @@ private fun EntryList(entries: List<Entry>, onEdit:(Entry)->Unit, onToggle:(Entr
                                     Text(line.drop(3),style=MaterialTheme.typography.bodySmall)
                                 } else if(line.isNotBlank()) Text(line,style=MaterialTheme.typography.bodySmall)
                             }
-                        } else if(e.body.isNotBlank()) Text(e.body,maxLines=3,style=MaterialTheme.typography.bodySmall)
+                        } else if(e.body.isNotBlank()) Text(if(e.kind=="voice") "Rekaman suara tersimpan" else if(e.kind=="photo") "Foto memo tersimpan" else e.body,maxLines=3,style=MaterialTheme.typography.bodySmall)
                     }
                     IconButton(onClick={onEdit(e)}){Icon(Icons.Outlined.Edit,"Edit")}
                     IconButton(onClick={onDelete(e)}){Icon(Icons.Outlined.DeleteOutline,"Hapus")}
@@ -315,13 +322,14 @@ private fun EntryEditor(existing: Entry?, kind: String, onCancel:()->Unit, onSav
     var repeat by remember(existing) { mutableStateOf(existing?.repeat ?: "Tidak") }
     var done by remember(existing) { mutableStateOf(existing?.done ?: false) }
     var reminder by remember(existing) { mutableStateOf(existing?.reminder ?: false) }
-    val label=when(existing?.kind ?: kind) {"task"->"Tugas";"note"->"Catatan";"habit"->"Kebiasaan";"goal"->"Target";"important"->"Tanggal penting";else->"Brain dump"}
+    val label=when(existing?.kind ?: kind) {"task"->"Tugas";"note"->"Catatan";"habit"->"Kebiasaan";"goal"->"Target";"important"->"Tanggal penting";"journal"->"Daily Journal";else->"Brain dump"}
     AlertDialog(onDismissRequest=onCancel,title={Text(if(existing==null) "Tambah $label" else "Edit $label")},text={
         Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(title,{title=it},label={Text("Judul")},singleLine=true)
             OutlinedTextField(body,{body=it},label={Text(if(type=="note") "Isi catatan / checklist" else "Deskripsi (opsional)")},minLines=2)
             if(type=="note") TextButton(onClick={body=if(body.isBlank()) "[ ] " else body.trimEnd()+"\n[ ] "}) { Text("Tambah item checklist") }
-            if(type=="task" || type=="important" || type=="goal") OutlinedTextField(due,{due=it},label={Text("Tanggal (YYYY-MM-DD)")},singleLine=true)
+            if(type=="task" || type=="important" || type=="goal" || type=="journal") OutlinedTextField(due,{due=it},label={Text("Tanggal (YYYY-MM-DD)")},singleLine=true)
+            var reminderTime by remember(existing) { mutableStateOf(existing?.reminderTime ?: "09:00") }
             if(type=="task") {
                 Text("Prioritas")
                 Row { (1..3).forEach { p->FilterChip(selected=priority==p,onClick={priority=p},label={Text(when(p){1->"Rendah";2->"Normal";else->"Tinggi"})},modifier=Modifier.padding(end=4.dp)) } }
@@ -332,11 +340,12 @@ private fun EntryEditor(existing: Entry?, kind: String, onCancel:()->Unit, onSav
                         listOf("Tidak","Harian","Mingguan","Bulanan").forEach { r->DropdownMenuItem(text={Text(r)},onClick={repeat=r;expanded=false}) }
                     }
                 }
-                Row(verticalAlignment=Alignment.CenterVertically) { Checkbox(reminder,{reminder=it});Text("Ingatkan pukul 09.00 pada tanggal tersebut") }
+                Row(verticalAlignment=Alignment.CenterVertically) { Checkbox(reminder,{reminder=it});Text("Aktifkan pengingat") }
+                if(reminder) OutlinedTextField(reminderTime,{reminderTime=it},label={Text("Jam alarm (HH:mm)")},singleLine=true)
             }
             if(type=="habit") Row(verticalAlignment=Alignment.CenterVertically) { Checkbox(done,{done=it});Text("Tandai selesai hari ini") }
         }
-    },confirmButton={TextButton(enabled=title.isNotBlank(),onClick={onSave(Entry(existing?.id ?: 0,type,title.trim(),body.trim(),due.trim(),priority,done,repeat,reminder))}){Text("Simpan")}},dismissButton={TextButton(onClick=onCancel){Text("Batal")}})
+    },confirmButton={TextButton(enabled=title.isNotBlank(),onClick={onSave(Entry(existing?.id ?: 0,type,title.trim(),body.trim(),due.trim(),priority,done,repeat,reminder,reminderTime))}){Text("Simpan")}},dismissButton={TextButton(onClick=onCancel){Text("Batal")}})
 }
 
 private fun nextDate(date:String, repeat:String):String {
@@ -354,4 +363,101 @@ private fun weekContains(date:String, reference:String):Boolean {
         val now=Calendar.getInstance().apply{time=f.parse(reference)!!}
         target.get(Calendar.YEAR)==now.get(Calendar.YEAR) && target.get(Calendar.WEEK_OF_YEAR)==now.get(Calendar.WEEK_OF_YEAR)
     } catch(_:Exception){false}
+}
+
+
+private data class GlobalHoliday(val date:String,val localName:String,val name:String,val countryCode:String)
+private val holidayCountries = listOf("ID","US","GB","JP","SG","MY","TH","AU","CA","DE","FR","IN","BR","KR","CN","NZ","PH","IT","ES","NL","SA","AE")
+
+private fun fetchGlobalHolidays(country:String, year:Int, callback:(List<GlobalHoliday>,String?)->Unit) {
+    Thread {
+        var connection: HttpURLConnection? = null
+        try {
+            connection=(URL("https://date.nager.at/api/v3/PublicHolidays/$year/$country").openConnection() as HttpURLConnection).apply { requestMethod="GET";connectTimeout=12000;readTimeout=12000 }
+            val array=JSONArray(connection.inputStream.bufferedReader().use{it.readText()})
+            val data=(0 until array.length()).map { i -> val o=array.getJSONObject(i);GlobalHoliday(o.optString("date"),o.optString("localName"),o.optString("name"),o.optString("countryCode",country)) }
+            android.os.Handler(android.os.Looper.getMainLooper()).post { callback(data,null) }
+        } catch(e:Exception) { android.os.Handler(android.os.Looper.getMainLooper()).post { callback(emptyList(),e.message ?: "Gagal sinkron") } }
+        finally { connection?.disconnect() }
+    }.start()
+}
+
+@Composable
+private fun GlobalCalendarEvents() {
+    var country by remember { mutableStateOf("ID") }
+    var expanded by remember { mutableStateOf(false) }
+    var holidays by remember { mutableStateOf<List<GlobalHoliday>>(emptyList()) }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val year=Calendar.getInstance().get(Calendar.YEAR)
+    fun sync() { loading=true;error=null;fetchGlobalHolidays(country,year) { data,err->holidays=data;error=err;loading=false } }
+    LaunchedEffect(country,year) { sync() }
+    Column(Modifier.fillMaxWidth().padding(12.dp)) {
+        Text("Kalender global · $year",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
+        Text("Hari libur nasional berdasarkan negara.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        ExposedDropdownMenuBox(expanded=expanded,onExpandedChange={expanded=!expanded}) {
+            OutlinedTextField(country,{country=it},readOnly=true,label={Text("Negara (kode ISO)")},trailingIcon={ExposedDropdownMenuDefaults.TrailingIcon(expanded)},modifier=Modifier.menuAnchor().fillMaxWidth())
+            ExposedDropdownMenu(expanded=expanded,onDismissRequest={expanded=false}) { holidayCountries.forEach { code->DropdownMenuItem(text={Text(code)},onClick={country=code;expanded=false}) } }
+        }
+        Row(verticalAlignment=Alignment.CenterVertically) {
+            Button(onClick={sync()},enabled=!loading) { Icon(Icons.Outlined.Sync,null);Spacer(Modifier.width(5.dp));Text("Sinkronkan") }
+            if(loading) { Spacer(Modifier.width(10.dp));CircularProgressIndicator(Modifier.size(20.dp),strokeWidth=2.dp) }
+        }
+        error?.let { Text("Gagal sinkron: $it",color=MaterialTheme.colorScheme.error) }
+        holidays.forEach { h -> ListItem(headlineContent={Text(h.localName.ifBlank{h.name})},supportingContent={Text("${h.date} · ${h.name}")},leadingContent={Icon(Icons.Outlined.Public,null)});HorizontalDivider() }
+        if(!loading && error==null && holidays.isEmpty()) Text("Tidak ada data hari libur ditemukan.")
+    }
+}
+
+@Composable
+private fun JournalScreen(entries:List<Entry>,onEdit:(Entry)->Unit,onDelete:(Entry)->Unit,onSaveMedia:(String,String,String)->Unit) {
+    val context=androidx.compose.ui.platform.LocalContext.current
+    var recording by remember { mutableStateOf(false) }
+    var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
+    var outputPath by remember { mutableStateOf<String?>(null) }
+    val requestMic=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if(granted) try {
+            val file=File(context.filesDir,"voice_${System.currentTimeMillis()}.m4a")
+            val r=if(Build.VERSION.SDK_INT>=31) MediaRecorder(context) else MediaRecorder()
+            r.setAudioSource(MediaRecorder.AudioSource.MIC);r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);r.setOutputFile(file.absolutePath);r.prepare();r.start()
+            recorder=r;outputPath=file.absolutePath;recording=true
+        } catch(e:Exception) { android.widget.Toast.makeText(context,"Gagal merekam: ${e.message}",android.widget.Toast.LENGTH_LONG).show() }
+    }
+    val pickPhoto=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if(uri!=null) try {
+            val file=File(context.filesDir,"photo_${System.currentTimeMillis()}.jpg")
+            context.contentResolver.openInputStream(uri)?.use { input->file.outputStream().use{input.copyTo(it)} }
+            onSaveMedia("photo","Photo memo ${today()}",file.absolutePath)
+        } catch(e:Exception) { android.widget.Toast.makeText(context,"Gagal menyimpan foto",android.widget.Toast.LENGTH_LONG).show() }
+    }
+    DisposableEffect(Unit) { onDispose { if(recording) try { recorder?.stop();recorder?.release() } catch(_:Exception) {} } }
+    Column(Modifier.fillMaxSize()) {
+        Text("Daily Journal & Memo",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold,modifier=Modifier.padding(16.dp))
+        Row(Modifier.fillMaxWidth().padding(horizontal=12.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            Button(onClick={onEdit(Entry(kind="journal",title="Journal ${today()}",due=today()))},modifier=Modifier.weight(1f)) { Icon(Icons.Outlined.EditNote,null);Spacer(Modifier.width(5.dp));Text("Tulis jurnal") }
+            OutlinedButton(onClick={if(recording) {
+                try { recorder?.stop();recorder?.release();recorder=null;recording=false;outputPath?.let{onSaveMedia("voice","Voice memo ${today()}",it)} } catch(_:Exception) { recording=false;android.widget.Toast.makeText(context,"Rekaman gagal atau terlalu singkat",android.widget.Toast.LENGTH_SHORT).show() }
+            } else requestMic.launch(Manifest.permission.RECORD_AUDIO)},modifier=Modifier.weight(1f)) { Icon(if(recording) Icons.Outlined.Stop else Icons.Outlined.Mic,null);Spacer(Modifier.width(5.dp));Text(if(recording) "Stop" else "Voice memo") }
+        }
+        OutlinedButton(onClick={pickPhoto.launch("image/*")},modifier=Modifier.fillMaxWidth().padding(12.dp)) { Icon(Icons.Outlined.AddAPhoto,null);Spacer(Modifier.width(6.dp));Text("Tambah Photo Memo") }
+        if(recording) Text("Sedang merekam…",color=MaterialTheme.colorScheme.error,modifier=Modifier.padding(horizontal=16.dp))
+        if(entries.isEmpty()) Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){Text("Belum ada jurnal atau memo.")}
+        else LazyColumn(contentPadding=PaddingValues(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            items(entries,key={it.id}) { e ->
+                Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) {
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        Icon(when(e.kind){"voice"->Icons.Outlined.GraphicEq;"photo"->Icons.Outlined.Image;else->Icons.Outlined.Book},null);Spacer(Modifier.width(8.dp))
+                        Column(Modifier.weight(1f)){Text(e.title,fontWeight=FontWeight.SemiBold);Text(e.due,style=MaterialTheme.typography.bodySmall)}
+                        IconButton(onClick={onEdit(e)}){Icon(Icons.Outlined.Edit,"Edit")}
+                        IconButton(onClick={onDelete(e)}){Icon(Icons.Outlined.DeleteOutline,"Hapus")}
+                    }
+                    if(e.kind=="journal" && e.body.isNotBlank()) Text(e.body)
+                    if(e.kind=="voice") {
+                        OutlinedButton(onClick={try { val p=MediaPlayer();p.setDataSource(e.body);p.setOnCompletionListener{it.release()};p.prepare();p.start() } catch(_:Exception){android.widget.Toast.makeText(context,"Audio tidak dapat diputar",android.widget.Toast.LENGTH_SHORT).show()}) { Icon(Icons.Outlined.PlayArrow,null);Text("Putar rekaman") }
+                    }
+                    if(e.kind=="photo") Text("Foto disimpan secara lokal di aplikasi.")
+                } }
+            }
+        }
+    }
 }
