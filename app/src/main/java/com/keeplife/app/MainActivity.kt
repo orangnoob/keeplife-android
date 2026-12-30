@@ -114,14 +114,13 @@ private fun createMediaBackup(context: Context, db: KeepDb, output: java.io.Outp
             val path = item.optString("body")
             if (kind == "voice" || kind == "photo") {
                 val file = File(path)
-                if (file.isFile) {
-                    val safeName = file.name.replace(Regex("[^A-Za-z0-9._-]"), "_")
-                    val archivePath = "media/${index}_${safeName}"
-                    zip.putNextEntry(ZipEntry(archivePath))
-                    file.inputStream().use { it.copyTo(zip) }
-                    zip.closeEntry()
-                    item.put("mediaEntry", archivePath)
-                }
+                if (!file.isFile) throw IllegalStateException("File media tidak ditemukan untuk: ${item.optString("title")}")
+                val safeName = file.name.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                val archivePath = "media/${index}_${safeName}"
+                zip.putNextEntry(ZipEntry(archivePath))
+                file.inputStream().use { it.copyTo(zip) }
+                zip.closeEntry()
+                item.put("mediaEntry", archivePath)
             }
         }
         zip.putNextEntry(ZipEntry("database.json"))
@@ -156,6 +155,7 @@ private fun restoreMediaBackup(context: Context, db: KeepDb, input: java.io.Inpu
     }
     val databaseBytes = archived["database.json"] ?: throw IllegalArgumentException("database.json tidak ditemukan")
     val backup = JSONObject(databaseBytes.toString(Charsets.UTF_8))
+    if (backup.optString("format") != "keeplife-backup-v1") throw IllegalArgumentException("Versi format backup tidak didukung")
     val entries = backup.getJSONArray("entries")
     val mediaDir = File(context.filesDir, "media_restore").apply { if (!exists() && !mkdirs()) throw IllegalStateException("Tidak dapat membuat folder media") }
     for (index in 0 until entries.length()) {
