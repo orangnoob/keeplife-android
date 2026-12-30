@@ -739,7 +739,6 @@ private fun CalendarMonthView(
 
 @Composable
 private fun HabitScreen(habits:List<Entry>,db:KeepDb,onEdit:(Entry)->Unit,onDelete:(Entry)->Unit,onChanged:()->Unit) {
-    val context=androidx.compose.ui.platform.LocalContext.current
     var refreshKey by remember { mutableIntStateOf(0) }
     val allLogs=remember(habits,refreshKey) { habits.associate { it.id to db.habitDates(it.id).toSet() } }
     val todayDate=today()
@@ -756,6 +755,14 @@ private fun HabitScreen(habits:List<Entry>,db:KeepDb,onEdit:(Entry)->Unit,onDele
             val bestStreak=streakStats.second
             val expected=when(habit.repeat) { "Mingguan"->(habit.priority.coerceIn(1,7)*4); "Bulanan"->1; else->30 }
             val successRate=(completedRecent.toFloat()/expected.coerceAtLeast(1)).coerceIn(0f,1f)
+            val initialMonth=Calendar.getInstance()
+            var displayedYear by remember(habit.id) { mutableIntStateOf(initialMonth.get(Calendar.YEAR)) }
+            var displayedMonth by remember(habit.id) { mutableIntStateOf(initialMonth.get(Calendar.MONTH)) }
+            val monthStart=Calendar.getInstance().apply { set(displayedYear,displayedMonth,1); set(Calendar.HOUR_OF_DAY,0);set(Calendar.MINUTE,0);set(Calendar.SECOND,0);set(Calendar.MILLISECOND,0) }
+            val daysInMonth=monthStart.getActualMaximum(Calendar.DAY_OF_MONTH)
+            val mondayOffset=(monthStart.get(Calendar.DAY_OF_WEEK)+5)%7
+            val monthCells:List<String?> = List(mondayOffset) { null } + (1..daysInMonth).map { day -> String.format(Locale.US,"%04d-%02d-%02d",displayedYear,displayedMonth+1,day) }
+            val monthLabel=SimpleDateFormat("MMMM yyyy",Locale("id","ID")).format(monthStart.time)
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
                     Row(verticalAlignment=Alignment.CenterVertically) {
@@ -774,40 +781,62 @@ private fun HabitScreen(habits:List<Entry>,db:KeepDb,onEdit:(Entry)->Unit,onDele
                     }
                     LinearProgressIndicator(progress=successRate,modifier=Modifier.fillMaxWidth())
                     if(habit.repeat=="Mingguan") Text("Target minggu ini: $weeklyDone/${habit.priority.coerceIn(1,7)} hari")
-                    val lastSeven=recent.take(7).asReversed()
                     Text("Grafik aktivitas 7 hari",style=MaterialTheme.typography.labelMedium)
                     Row(Modifier.fillMaxWidth().height(76.dp),horizontalArrangement=Arrangement.spacedBy(5.dp),verticalAlignment=Alignment.Bottom) {
-                        lastSeven.forEach { date ->
+                        recent.take(7).asReversed().forEach { date ->
                             val marked=date in dates
                             Column(Modifier.weight(1f).fillMaxHeight(),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Bottom) {
-                                Surface(
-                                    modifier=Modifier.fillMaxWidth(0.58f).height(if(marked) 48.dp else 7.dp),
-                                    shape=RoundedCornerShape(topStart=4.dp,topEnd=4.dp),
-                                    color=if(marked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
-                                ) {}
+                                Surface(modifier=Modifier.fillMaxWidth(0.58f).height(if(marked) 48.dp else 7.dp),shape=RoundedCornerShape(topStart=4.dp,topEnd=4.dp),color=if(marked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant) {}
                                 Text(date.substring(8,10),style=MaterialTheme.typography.labelSmall)
                             }
                         }
                     }
-                    Text("Riwayat 30 hari",style=MaterialTheme.typography.labelMedium)
-                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(3.dp)) {
-                        recent.asReversed().forEach { date ->
-                            val marked=date in dates
-                            Surface(shape=RoundedCornerShape(4.dp),color=if(marked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,modifier=Modifier.weight(1f).height(19.dp)) {}
+                    HorizontalDivider()
+                    Text("Kalender riwayat",style=MaterialTheme.typography.titleSmall,fontWeight=FontWeight.SemiBold)
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                        IconButton(onClick={
+                            val c=Calendar.getInstance().apply { set(displayedYear,displayedMonth,1);add(Calendar.MONTH,-1) }
+                            displayedYear=c.get(Calendar.YEAR);displayedMonth=c.get(Calendar.MONTH)
+                        }) { Icon(Icons.Outlined.ChevronLeft,"Bulan sebelumnya") }
+                        Text(monthLabel,Modifier.weight(1f),fontWeight=FontWeight.Medium)
+                        IconButton(onClick={
+                            val c=Calendar.getInstance().apply { set(displayedYear,displayedMonth,1);add(Calendar.MONTH,1) }
+                            displayedYear=c.get(Calendar.YEAR);displayedMonth=c.get(Calendar.MONTH)
+                        }) { Icon(Icons.Outlined.ChevronRight,"Bulan berikutnya") }
+                    }
+                    Row(Modifier.fillMaxWidth()) {
+                        listOf("Sen","Sel","Rab","Kam","Jum","Sab","Min").forEach { day -> Box(Modifier.weight(1f),contentAlignment=Alignment.Center) { Text(day,style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant) } }
+                    }
+                    monthCells.chunked(7).forEach { week ->
+                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(2.dp)) {
+                            week.forEach { date ->
+                                if(date==null) Spacer(Modifier.weight(1f).height(38.dp))
+                                else {
+                                    val day=date.substring(8,10).toInt()
+                                    val marked=date in dates
+                                    Surface(
+                                        modifier=Modifier.weight(1f).height(38.dp).padding(1.dp).clip(RoundedCornerShape(8.dp)).clickable {
+                                            db.setHabitDone(habit.id,date,!marked);refreshKey++;onChanged()
+                                        },
+                                        shape=RoundedCornerShape(8.dp),
+                                        color=if(marked) MaterialTheme.colorScheme.primary else if(date==todayDate) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant
+                                    ) {
+                                        Box(contentAlignment=Alignment.Center) {
+                                            Text(day.toString(),style=MaterialTheme.typography.bodySmall,color=if(marked) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface)
+                                        }
+                                    }
+                                }
+                            }
+                            repeat(7-week.size) { Spacer(Modifier.weight(1f).height(38.dp)) }
                         }
                     }
-                    TextButton(onClick={
-                        val c=Calendar.getInstance()
-                        DatePickerDialog(context,{_,year,month,day ->
-                            val selected=String.format(Locale.US,"%04d-%02d-%02d",year,month+1,day)
-                            db.setHabitDone(habit.id,selected,true)
-                            refreshKey++;onChanged()
-                        },c.get(Calendar.YEAR),c.get(Calendar.MONTH),c.get(Calendar.DAY_OF_MONTH)).show()
-                    }) { Text("Tambah / ubah tanggal riwayat") }
-                    dates.sortedDescending().forEach { date ->
+                    Text("Ketuk tanggal untuk menambah atau menghapus catatan penyelesaian.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Riwayat tercatat",style=MaterialTheme.typography.labelMedium)
+                    if(dates.isEmpty()) Text("Belum ada riwayat.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    else dates.sortedDescending().take(12).forEach { date ->
                         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                             Text(date,Modifier.weight(1f),style=MaterialTheme.typography.bodySmall)
-                            TextButton(onClick={db.setHabitDone(habit.id,date,false);refreshKey++;onChanged()}) { Text("Hapus riwayat") }
+                            TextButton(onClick={db.setHabitDone(habit.id,date,false);refreshKey++;onChanged()}) { Text("Hapus") }
                         }
                     }
                 }
