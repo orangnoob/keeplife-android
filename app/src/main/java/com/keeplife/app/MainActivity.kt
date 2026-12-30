@@ -468,9 +468,55 @@ private fun KeepLifeRoot(db: KeepDb) {
                     }
                     1 -> {
                         val sections=listOf("Tasks","Calendar","Notes","Habits","Journal","Goals","Important Dates","Brain Dump")
+                        val sectionMeta=sections.map { section ->
+                            val count=when(section) {
+                                "Tasks"->entries.count { it.kind=="task" }
+                                "Calendar"->entries.count { it.kind in listOf("task","goal","important") }
+                                "Notes"->entries.count { it.kind=="note" }
+                                "Habits"->entries.count { it.kind=="habit" }
+                                "Journal"->entries.count { it.kind in listOf("journal","voice","photo") }
+                                "Goals"->entries.count { it.kind=="goal" }
+                                "Important Dates"->entries.count { it.kind=="important" }
+                                else->entries.count { it.kind=="inbox" }
+                            }
+                            val icon=when(section) {
+                                "Tasks"->Icons.Outlined.CheckCircle
+                                "Calendar"->Icons.Outlined.CalendarMonth
+                                "Notes"->Icons.Outlined.StickyNote2
+                                "Habits"->Icons.Outlined.Repeat
+                                "Journal"->Icons.Outlined.Book
+                                "Goals"->Icons.Outlined.Flag
+                                "Important Dates"->Icons.Outlined.Event
+                                else->Icons.Outlined.Inbox
+                            }
+                            Triple(section,count,icon)
+                        }
                         Column(Modifier.fillMaxSize()) {
-                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal=10.dp,vertical=4.dp),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                                sections.forEach { section -> FilterChip(selected=librarySection==section,onClick={librarySection=section},label={Text(section)}) }
+                            Column(Modifier.fillMaxWidth().padding(start=16.dp,end=16.dp,top=8.dp,bottom=4.dp),verticalArrangement=Arrangement.spacedBy(3.dp)) {
+                                Text("Library",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+                                Text("Pilih kategori untuk mengelola data pribadi.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal=12.dp,vertical=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                                sectionMeta.forEach { (section,count,icon) ->
+                                    val selected=librarySection==section
+                                    Card(
+                                        modifier=Modifier.width(112.dp).height(78.dp).clickable { librarySection=section },
+                                        shape=RoundedCornerShape(16.dp),
+                                        colors=CardDefaults.cardColors(containerColor=if(selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
+                                    ) {
+                                        Column(Modifier.fillMaxSize().padding(horizontal=12.dp,vertical=9.dp),verticalArrangement=Arrangement.SpaceBetween) {
+                                            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+                                                Icon(icon,null,tint=if(selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary)
+                                                Text(count.toString(),style=MaterialTheme.typography.labelMedium,fontWeight=FontWeight.Bold,color=if(selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                            Text(section,style=MaterialTheme.typography.labelLarge,fontWeight=if(selected) FontWeight.Bold else FontWeight.Medium,maxLines=1,color=if(selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface)
+                                        }
+                                    }
+                                }
+                            }
+                            Row(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically) {
+                                Text(librarySection,Modifier.weight(1f),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
+                                Text(sectionMeta.first { it.first==librarySection }.second.toString()+" item",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             when(librarySection) {
                                 "Calendar" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
