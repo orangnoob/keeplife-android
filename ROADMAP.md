@@ -10,8 +10,8 @@ This roadmap tracks the work required for a stable Android release. Features are
 - [ ] Verify ZIP restore validation, transactional safety, and media integrity on device
 - [x] Initial reminder scheduling, recurrence, snooze/dismiss, reboot, and timezone rescheduling implementation (device/permission QA pending)
 - [x] Habit completion history persisted in SQLite; backup/restore includes history; daily/weekly/monthly frequency options; streak and 30-day completion summary (period-based streak/statistics QA pending)
-- [ ] Visual month calendar and date picker
-- [ ] Input and file validation
+- [x] Initial visual month calendar, month navigation, date picker, agenda indicators, day/week views, and category filters (build/device QA pending)
+- [ ] Complete input/file validation; duplicate-entry prevention and database save error handling implemented (remaining media/backup validation and device QA pending)
 
 ### v0.5.0 — UI/UX Improvement
 - [ ] Consistent Home, Library, and Settings navigation
