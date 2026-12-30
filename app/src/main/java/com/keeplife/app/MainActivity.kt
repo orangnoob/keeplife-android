@@ -387,6 +387,7 @@ private fun KeepLifeRoot(db: KeepDb) {
     var calendarMode by remember { mutableStateOf("Bulan") }
     var calendarDate by remember { mutableStateOf(today()) }
     var info by remember { mutableStateOf("") }
+    var pendingDelete by remember { mutableStateOf<Entry?>(null) }
     val refresh={ entries=db.all() }
     val requestNotification=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val export=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
@@ -420,7 +421,7 @@ private fun KeepLifeRoot(db: KeepDb) {
                 val filtered=entries.filter { search.isBlank() || (it.title+" "+it.body).contains(search,true) }
                 when(tab) {
                     0 -> {
-                        HomeScreen(entries,onOpen={tab=1;librarySection="Tasks"},onEdit={editing=it;addingKind=it.kind;showEditor=true},onDelete={cancelReminder(context,it);db.delete(it.id);refresh()})
+                        HomeScreen(entries,onOpen={tab=1;librarySection="Tasks"},onEdit={editing=it;addingKind=it.kind;showEditor=true},onDelete={pendingDelete=it})
                     }
                     1 -> {
                         val sections=listOf("Tasks","Calendar","Notes","Habits","Journal","Goals","Important Dates","Brain Dump")
@@ -447,11 +448,11 @@ private fun KeepLifeRoot(db: KeepDb) {
                                             }
                                             refresh()
                                         },
-                                        onDelete={e->cancelReminder(context,e);db.delete(e.id);refresh()}
+                                        onDelete={e->pendingDelete=e}
                                     )
                                     GlobalCalendarEvents()
                                 }
-                                "Journal" -> JournalScreen(entries.filter { it.kind=="journal" || it.kind=="voice" || it.kind=="photo" },onEdit={editing=it;addingKind=it.kind;showEditor=true},onDelete={db.delete(it.id);refresh()},onSaveMedia={kind,title,path->db.save(Entry(kind=kind,title=title,body=path,due=today()));refresh()})
+                                "Journal" -> JournalScreen(entries.filter { it.kind=="journal" || it.kind=="voice" || it.kind=="photo" },onEdit={editing=it;addingKind=it.kind;showEditor=true},onDelete={pendingDelete=it},onSaveMedia={kind,title,path->db.save(Entry(kind=kind,title=title,body=path,due=today()));refresh()})
                                 else -> {
                                     val kind=when(librarySection) {"Tasks"->"task";"Notes"->"note";"Habits"->"habit";"Goals"->"goal";"Important Dates"->"important";else->"inbox"}
                                     val selected=filtered.filter { it.kind==kind }
@@ -502,6 +503,23 @@ private fun KeepLifeRoot(db: KeepDb) {
                 info="Gagal menyimpan data: ${e.message ?: "Kesalahan database"}"
             }
         })
+        pendingDelete?.let { target ->
+            AlertDialog(
+                onDismissRequest={pendingDelete=null},
+                title={Text("Hapus data?")},
+                text={Text("Data \"${target.title}\" akan dihapus. Tindakan ini tidak dapat dibatalkan.")},
+                confirmButton={TextButton(onClick={
+                    try {
+                        cancelReminder(context,target)
+                        if(target.kind=="voice" || target.kind=="photo") File(target.body).delete()
+                        db.delete(target.id)
+                        refresh()
+                    } catch(e:Exception) { info="Gagal menghapus data: ${e.message}" }
+                    pendingDelete=null
+                }) { Text("Hapus",color=MaterialTheme.colorScheme.error) }},
+                dismissButton={TextButton(onClick={pendingDelete=null}) { Text("Batal") }}
+            )
+        }
         if(info.isNotBlank()) AlertDialog(onDismissRequest={info=""},confirmButton={TextButton(onClick={info=""}){Text("OK")}},text={Text(info)})
     }
 }
