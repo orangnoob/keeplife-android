@@ -403,7 +403,7 @@ private fun KeepLifeRoot(db: KeepDb) {
     var entries by remember { mutableStateOf(db.all()) }
     var tab by remember { mutableIntStateOf(0) }
     var librarySection by remember { mutableStateOf("Tasks") }
-    var dark by remember { mutableStateOf(false) }
+    var dark by remember { mutableStateOf(context.getSharedPreferences("keeplife_settings",Context.MODE_PRIVATE).getBoolean("dark_theme",false)) }
     var search by remember { mutableStateOf("") }
     var editing by remember { mutableStateOf<Entry?>(null) }
     var addingKind by remember { mutableStateOf("task") }
@@ -515,7 +515,7 @@ private fun KeepLifeRoot(db: KeepDb) {
                     }
                     else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                         Text("Preferensi aplikasi",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
-                        ListItem(headlineContent={Text("Tema gelap")},supportingContent={Text("Gunakan tampilan gelap")},trailingContent={Switch(checked=dark,onCheckedChange={dark=it})})
+                        ListItem(headlineContent={Text("Tema gelap")},supportingContent={Text("Gunakan tampilan gelap")},trailingContent={Switch(checked=dark,onCheckedChange={enabled->dark=enabled;context.getSharedPreferences("keeplife_settings",Context.MODE_PRIVATE).edit().putBoolean("dark_theme",enabled).apply()})})
                         HorizontalDivider()
                         Text("Data & cadangan",fontWeight=FontWeight.SemiBold)
                         OutlinedButton(onClick={export.launch("KeepLife-backup.zip")},modifier=Modifier.fillMaxWidth()) { Icon(Icons.Outlined.FileDownload,null);Spacer(Modifier.width(8.dp));Text("Backup data + media (ZIP)") }
@@ -531,7 +531,7 @@ private fun KeepLifeRoot(db: KeepDb) {
                         },modifier=Modifier.fillMaxWidth()) { Icon(Icons.Outlined.NotificationsActive,null);Spacer(Modifier.width(8.dp));Text("Pilih suara notifikasi") }
                         Text("Pastikan izin notifikasi dan alarm diizinkan melalui pengaturan perangkat.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                         HorizontalDivider()
-                        Text("KeepLife · versi 0.1.0",fontWeight=FontWeight.SemiBold)
+                        Text("KeepLife · versi 0.2.0",fontWeight=FontWeight.SemiBold)
                         Text("Produktivitas pribadi, tersimpan secara lokal.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
@@ -576,28 +576,97 @@ private fun KeepLifeRoot(db: KeepDb) {
 
 @Composable
 private fun HomeScreen(entries: List<Entry>, onOpen:(Int)->Unit, onEdit:(Entry)->Unit, onDelete:(Entry)->Unit) {
-    val tasks=entries.filter{it.kind=="task"}
-    val done=tasks.count{it.done}
-    Column(Modifier.fillMaxSize().padding(18.dp).verticalScroll(rememberScrollState())) {
-        Text("Hari ini",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
-        Text(SimpleDateFormat("EEEE, d MMMM yyyy",Locale("id","ID")).format(Date()),color=MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(16.dp))
-        Card(shape=RoundedCornerShape(22.dp),modifier=Modifier.fillMaxWidth()) { Column(Modifier.padding(18.dp)) {
-            Text("Produktivitas harian",fontWeight=FontWeight.SemiBold)
-            Text("$done dari ${tasks.size} tugas selesai",style=MaterialTheme.typography.titleLarge)
-            LinearProgressIndicator(progress=if(tasks.isEmpty()) 0f else done.toFloat()/tasks.size,modifier=Modifier.fillMaxWidth().padding(top=12.dp))
-        } }
-        Spacer(Modifier.height(14.dp))
-        Text("Ringkasan",fontWeight=FontWeight.SemiBold)
-        val summaries=listOf("Tugas" to tasks.size,"Catatan" to entries.count{it.kind=="note"},"Kebiasaan" to entries.count{it.kind=="habit"},"Target" to entries.count{it.kind=="goal"})
-        summaries.chunked(2).forEach { row -> Row(horizontalArrangement=Arrangement.spacedBy(10.dp),modifier=Modifier.fillMaxWidth().padding(vertical=5.dp)) {
-            row.forEach { (label,count)->Card(Modifier.weight(1f),shape=RoundedCornerShape(16.dp)) { Column(Modifier.padding(14.dp)) { Text(count.toString(),style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold);Text(label,color=MaterialTheme.colorScheme.onSurfaceVariant) } } }
-        } }
-        Spacer(Modifier.height(12.dp))
-        Text("Tugas berikutnya",fontWeight=FontWeight.SemiBold)
-        entries.filter{it.kind=="task" && !it.done}.take(4).forEach { e->ListItem(headlineContent={Text(e.title)},supportingContent={Text(if(e.due.isBlank()) "Tanpa tenggat" else e.due)},modifier=Modifier.fillMaxWidth(),trailingContent={IconButton(onClick={onEdit(e)}){Icon(Icons.Outlined.Edit,"Edit")}}) }
-        entries.filter{it.kind=="goal" || it.kind=="important"}.take(4).forEach { e -> ListItem(headlineContent={Text(e.title)},supportingContent={Text(if(e.due.isBlank()) { if(e.kind=="goal") "Target" else "Tanggal penting" } else e.due)},leadingContent={Icon(if(e.kind=="goal") Icons.Outlined.Flag else Icons.Outlined.Event,null)},modifier=Modifier.fillMaxWidth(),trailingContent={Row { IconButton(onClick={onEdit(e)}){Icon(Icons.Outlined.Edit,"Edit")}; IconButton(onClick={onDelete(e)}){Icon(Icons.Outlined.DeleteOutline,"Hapus")} }}) }
-        TextButton(onClick={onOpen(1)}){Text("Buka Library · Tasks")}
+    val tasks=entries.filter { it.kind=="task" }
+    val completed=tasks.count { it.done }
+    val todayTasks=tasks.filter { !it.done && (it.due.isBlank() || it.due<=today()) }.take(4)
+    val progress=if(tasks.isEmpty()) 0f else completed.toFloat()/tasks.size
+    val dateLabel=SimpleDateFormat("EEEE, d MMMM yyyy",Locale("id","ID")).format(Date())
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal=18.dp, vertical=16.dp),
+        verticalArrangement=Arrangement.spacedBy(16.dp)
+    ) {
+        Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
+            Text("Dashboard",style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.SemiBold)
+            Text("Selamat datang kembali",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
+            Text(dateLabel,style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+
+        Card(
+            modifier=Modifier.fillMaxWidth(),
+            shape=RoundedCornerShape(24.dp),
+            colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.primaryContainer)
+        ) {
+            Column(Modifier.padding(20.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment=Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
+                        Text("Produktivitas",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold,color=MaterialTheme.colorScheme.onPrimaryContainer)
+                        Text("$completed dari ${tasks.size} tugas selesai",style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onPrimaryContainer)
+                    }
+                    Text("${(progress*100).toInt()}%",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.onPrimaryContainer)
+                }
+                LinearProgressIndicator(progress=progress,modifier=Modifier.fillMaxWidth().height(8.dp),color=MaterialTheme.colorScheme.primary,trackColor=MaterialTheme.colorScheme.surface.copy(alpha=0.55f))
+            }
+        }
+
+        Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {
+            Text("Ringkasan",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
+            val summaries=listOf(
+                Triple("Tugas",tasks.size,Icons.Outlined.CheckCircle),
+                Triple("Catatan",entries.count{it.kind=="note"},Icons.Outlined.EditNote),
+                Triple("Kebiasaan",entries.count{it.kind=="habit"},Icons.Outlined.Repeat),
+                Triple("Target",entries.count{it.kind=="goal"},Icons.Outlined.Flag)
+            )
+            summaries.chunked(2).forEach { row ->
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                    row.forEach { (label,count,icon) ->
+                        Card(Modifier.weight(1f),shape=RoundedCornerShape(18.dp),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceVariant)) {
+                            Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                                Icon(icon,null,tint=MaterialTheme.colorScheme.primary)
+                                Text(count.toString(),style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
+                                Text(label,style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                Text("Fokus hari ini",Modifier.weight(1f),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
+                TextButton(onClick={onOpen(1)}) { Text("Lihat semua") }
+            }
+            if(todayTasks.isEmpty()) {
+                Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(18.dp)) {
+                    Row(Modifier.padding(16.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                        Icon(Icons.Outlined.TaskAlt,null,tint=MaterialTheme.colorScheme.primary)
+                        Column {
+                            Text("Tidak ada tugas mendesak",fontWeight=FontWeight.SemiBold)
+                            Text("Semua tugas yang jatuh tempo hari ini sudah ditangani.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            } else todayTasks.forEach { entry ->
+                Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(16.dp),onClick={onEdit(entry)}) {
+                    Row(Modifier.padding(horizontal=14.dp,vertical=12.dp),verticalAlignment=Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.RadioButtonUnchecked,null,tint=MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(entry.title,fontWeight=FontWeight.Medium)
+                            Text(if(entry.due.isBlank()) "Tanpa tenggat" else entry.due,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        IconButton(onClick={onDelete(entry)}) { Icon(Icons.Outlined.DeleteOutline,"Hapus tugas") }
+                    }
+                }
+            }
+        }
+
+        OutlinedButton(onClick={onOpen(1)},modifier=Modifier.fillMaxWidth()) {
+            Icon(Icons.Outlined.FolderOpen,null)
+            Spacer(Modifier.width(8.dp))
+            Text("Buka Library")
+        }
     }
 }
 
