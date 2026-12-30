@@ -57,6 +57,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 private data class Entry(
     val id: Long = 0, val kind: String, val title: String, val body: String = "",
@@ -498,6 +499,7 @@ private fun HabitScreen(habits:List<Entry>,db:KeepDb,onEdit:(Entry)->Unit,onDele
             val doneToday=todayDate in dates
             val recent=(0..29).map { offset -> Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR,-offset) }.let { SimpleDateFormat("yyyy-MM-dd",Locale.US).format(it.time) } }
             val completedRecent=recent.count { it in dates }
+            val weeklyDone=dates.count { weekContains(it,todayDate) }
             val streak=run {
                 var count=0
                 val cursor=Calendar.getInstance()
@@ -508,9 +510,10 @@ private fun HabitScreen(habits:List<Entry>,db:KeepDb,onEdit:(Entry)->Unit,onDele
             val bestStreak=run {
                 var best=0;var current=0;var previous:Date?=null
                 dates.sorted().forEach { date ->
-                    val currentDate=SimpleDateFormat("yyyy-MM-dd",Locale.US).parse(date)!!
+                    val parser=SimpleDateFormat("yyyy-MM-dd",Locale.US).apply { timeZone=TimeZone.getTimeZone("UTC") }
+                    val currentDate=parser.parse(date)!!
                     val prior=previous
-                    if(prior!=null && currentDate.time-prior.time==86400000L) current++ else current=1
+                    if(prior!=null && (currentDate.time-prior.time)/86400000L==1L) current++ else current=1
                     if(current>best) best=current
                     previous=currentDate
                 }
@@ -533,6 +536,7 @@ private fun HabitScreen(habits:List<Entry>,db:KeepDb,onEdit:(Entry)->Unit,onDele
                         Text("30 hari: $completedRecent/30",style=MaterialTheme.typography.bodySmall)
                     }
                     LinearProgressIndicator(progress=completedRecent/30f,modifier=Modifier.fillMaxWidth())
+                    if(habit.repeat=="Mingguan") Text("Target minggu ini: $weeklyDone/${habit.priority.coerceIn(1,7)} hari")
                     Text("Riwayat 30 hari",style=MaterialTheme.typography.labelMedium)
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(3.dp)) {
                         recent.asReversed().forEach { date ->
