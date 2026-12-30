@@ -379,7 +379,18 @@ private fun KeepLifeRoot(db: KeepDb) {
                                         selectedDate=calendarDate,
                                         onDateSelected={calendarDate=it},
                                         onEdit={editing=it;addingKind=it.kind;showEditor=true},
-                                        onToggle={e,done->db.save(e.copy(done=done));refresh()},
+                                        onToggle={e,done->
+                                            db.save(e.copy(done=done))
+                                            if(e.kind=="task") {
+                                                if(done) cancelReminder(context,e) else if(e.reminder) scheduleReminder(context,e)
+                                                if(done && e.repeat!="Tidak") {
+                                                    val next=e.copy(id=0,done=false,due=nextDate(e.due,e.repeat))
+                                                    val nextId=db.save(next)
+                                                    if(next.reminder) scheduleReminder(context,next.copy(id=nextId))
+                                                }
+                                            }
+                                            refresh()
+                                        },
                                         onDelete={e->cancelReminder(context,e);db.delete(e.id);refresh()}
                                     )
                                     GlobalCalendarEvents()
