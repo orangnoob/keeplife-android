@@ -10,8 +10,8 @@ android {
         applicationId = "com.keeplife.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = providers.gradleProperty("VERSION_NAME").orElse("0.1.1").get()
     }
     buildFeatures { compose = true }
     compileOptions {
@@ -19,6 +19,14 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+    buildTypes {
+        release {
+            // Temporary installable signing for preview distribution.
+            // Replace with a private production keystore before Play Store publication.
+            signingConfig = signingConfigs.getByName("debug")
+            isMinifyEnabled = false
+        }
+    }
 }
 dependencies {
     val bom = platform("androidx.compose:compose-bom:2024.12.01")
