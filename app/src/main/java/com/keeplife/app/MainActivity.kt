@@ -420,13 +420,20 @@ private fun KeepLifeRoot(db: KeepDb) {
             }
         }
         if(showEditor) EntryEditor(editing,addingKind,{showEditor=false;editing=null},{e->
-            val id=db.save(e);val saved=e.copy(id=id)
-            if(saved.reminder) {
-                if(Build.VERSION.SDK_INT>=33 && ContextCompat.checkSelfPermission(context,Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED) requestNotification.launch(Manifest.permission.POST_NOTIFICATIONS)
-                if(Build.VERSION.SDK_INT>=31 && !context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()) context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,Uri.parse("package:${context.packageName}")))
-                scheduleReminder(context,saved)
-            } else cancelReminder(context,saved)
-            refresh();showEditor=false;editing=null
+            val duplicate=entries.any { it.id!=e.id && it.kind==e.kind && it.title.trim().equals(e.title.trim(),true) && it.due==e.due }
+            if(duplicate) {
+                info="Data serupa sudah ada. Gunakan judul atau tanggal yang berbeda."
+            } else try {
+                val id=db.save(e);val saved=e.copy(id=id)
+                if(saved.reminder) {
+                    if(Build.VERSION.SDK_INT>=33 && ContextCompat.checkSelfPermission(context,Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED) requestNotification.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    if(Build.VERSION.SDK_INT>=31 && !context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()) context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,Uri.parse("package:${context.packageName}")))
+                    scheduleReminder(context,saved)
+                } else cancelReminder(context,saved)
+                refresh();showEditor=false;editing=null
+            } catch(e:Exception) {
+                info="Gagal menyimpan data: ${e.message ?: "Kesalahan database"}"
+            }
         })
         if(info.isNotBlank()) AlertDialog(onDismissRequest={info=""},confirmButton={TextButton(onClick={info=""}){Text("OK")}},text={Text(info)})
     }
