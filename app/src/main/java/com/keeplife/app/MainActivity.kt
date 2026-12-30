@@ -240,7 +240,7 @@ private fun HomeScreen(entries: List<Entry>, onOpen:(Int)->Unit, onEdit:(Entry)-
         Spacer(Modifier.height(12.dp))
         Text("Tugas berikutnya",fontWeight=FontWeight.SemiBold)
         entries.filter{it.kind=="task" && !it.done}.take(4).forEach { e->ListItem(headlineContent={Text(e.title)},supportingContent={Text(if(e.due.isBlank()) "Tanpa tenggat" else e.due)},modifier=Modifier.fillMaxWidth(),trailingContent={IconButton(onClick={onEdit(e)}){Icon(Icons.Outlined.Edit,"Edit")}}) }
-        entries.filter{it.kind=="goal" || it.kind=="important"}.take(4).forEach { e -> ListItem(headlineContent={Text(e.title)},supportingContent={Text(if(e.due.isBlank()) if(e.kind=="goal") "Target" else "Tanggal penting" else e.due)},leadingContent={Icon(if(e.kind=="goal") Icons.Outlined.Flag else Icons.Outlined.Event,null)},modifier=Modifier.fillMaxWidth(),trailingContent={IconButton(onClick={onEdit(e)}){Icon(Icons.Outlined.Edit,"Edit")}}) }
+        entries.filter{it.kind=="goal" || it.kind=="important"}.take(4).forEach { e -> ListItem(headlineContent={Text(e.title)},supportingContent={Text(if(e.due.isBlank()) if(e.kind=="goal") "Target" else "Tanggal penting" else e.due)},leadingContent={Icon(if(e.kind=="goal") Icons.Outlined.Flag else Icons.Outlined.Event,null)},modifier=Modifier.fillMaxWidth(),trailingContent={Row { IconButton(onClick={onEdit(e)}){Icon(Icons.Outlined.Edit,"Edit")}; IconButton(onClick={onDelete(e)}){Icon(Icons.Outlined.DeleteOutline,"Hapus")} }}) }
         TextButton(onClick={onOpen(1)}){Text("Lihat semua tugas")}
     }
 }
