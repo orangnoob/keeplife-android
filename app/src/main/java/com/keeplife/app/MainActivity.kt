@@ -129,6 +129,29 @@ private class KeepDb(context: Context) : SQLiteOpenHelper(context, "keeplife.db"
     fun importJson(raw: String) {
         val root=JSONObject(raw)
         val arr=root.getJSONArray("entries")
+        if(arr.length()>10000) throw IllegalArgumentException("Jumlah data backup terlalu banyak")
+        val allowedKinds=setOf("task","note","habit","goal","important","inbox","journal","voice","photo")
+        val allowedRepeats=setOf("Tidak","Harian","Mingguan","Bulanan")
+        for(i in 0 until arr.length()) {
+            val o=arr.getJSONObject(i)
+            val kind=o.optString("kind")
+            val title=o.optString("title").trim()
+            val due=o.optString("due")
+            val repeat=o.optString("repeat","Tidak")
+            val time=o.optString("reminderTime","09:00")
+            val parts=time.split(":")
+            val timeValid=parts.size==2 && parts[0].toIntOrNull() in 0..23 && parts[1].toIntOrNull() in 0..59
+            if(kind !in allowedKinds || title.isBlank()) throw IllegalArgumentException("Data backup memiliki jenis atau judul yang tidak valid")
+            if(due.isNotBlank() && !isValidDate(due)) throw IllegalArgumentException("Tanggal pada backup tidak valid")
+            if(repeat !in allowedRepeats || !timeValid) throw IllegalArgumentException("Pengaturan pengulangan atau jam backup tidak valid")
+            if(o.optBoolean("reminder") && (due.isBlank() || !timeValid)) throw IllegalArgumentException("Pengingat pada backup tidak valid")
+        }
+        val logs=root.optJSONArray("habitLogs") ?: JSONArray()
+        if(logs.length()>100000) throw IllegalArgumentException("Riwayat habit backup terlalu banyak")
+        for(i in 0 until logs.length()) {
+            val log=logs.getJSONObject(i)
+            if(!isValidDate(log.optString("date"))) throw IllegalArgumentException("Tanggal riwayat habit tidak valid")
+        }
         writableDatabase.beginTransaction()
         try {
             writableDatabase.delete("habit_logs",null,null)
@@ -137,15 +160,14 @@ private class KeepDb(context: Context) : SQLiteOpenHelper(context, "keeplife.db"
             for(i in 0 until arr.length()) {
                 val o=arr.getJSONObject(i)
                 val oldId=o.optLong("id",0L)
-                val newId=save(Entry(kind=o.getString("kind"),title=o.getString("title"),body=o.optString("body"),due=o.optString("due"),priority=o.optInt("priority",1),done=o.optBoolean("done"),repeat=o.optString("repeat","Tidak"),reminder=o.optBoolean("reminder"),reminderTime=o.optString("reminderTime","09:00")))
+                val newId=save(Entry(kind=o.getString("kind"),title=o.getString("title").trim(),body=o.optString("body"),due=o.optString("due"),priority=o.optInt("priority",1),done=o.optBoolean("done"),repeat=o.optString("repeat","Tidak"),reminder=o.optBoolean("reminder"),reminderTime=o.optString("reminderTime","09:00")))
                 if(oldId>0L) idMap[oldId]=newId
             }
-            val logs=root.optJSONArray("habitLogs") ?: JSONArray()
             for(i in 0 until logs.length()) {
                 val log=logs.getJSONObject(i)
                 val mapped=idMap[log.optLong("habitId",0L)] ?: continue
                 val date=log.optString("date")
-                if(isValidDate(date)) writableDatabase.execSQL("INSERT OR IGNORE INTO habit_logs(habit_id,log_date) VALUES(?,?)",arrayOf(mapped,date))
+                writableDatabase.execSQL("INSERT OR IGNORE INTO habit_logs(habit_id,log_date) VALUES(?,?)",arrayOf(mapped,date))
             }
             writableDatabase.setTransactionSuccessful()
         } finally { writableDatabase.endTransaction() }
@@ -160,10 +182,9 @@ private fun createMediaBackup(context: Context, db: KeepDb, output: java.io.Outp
         for (index in 0 until entries.length()) {
             val item = entries.getJSONObject(index)
             val kind = item.optString("kind")
-            val path = item.optString("body")
             if (kind == "voice" || kind == "photo") {
-                val file = File(path)
-                if (!file.isFile) throw IllegalStateException("File media tidak ditemukan untuk: ${item.optString("title")}")
+                val file = File(item.optString("body"))
+                if (!file.isFile || file.length() <= 0L) throw IllegalStateException("File media tidak ditemukan atau kosong: ${item.optString("title")}")
                 val safeName = file.name.replace(Regex("[^A-Za-z0-9._-]"), "_")
                 val archivePath = "media/${index}_${safeName}"
                 zip.putNextEntry(ZipEntry(archivePath))
@@ -172,6 +193,13 @@ private fun createMediaBackup(context: Context, db: KeepDb, output: java.io.Outp
                 item.put("mediaEntry", archivePath)
             }
         }
+        val metadata=JSONObject()
+            .put("format","keeplife-backup-v1")
+            .put("createdAt",SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX",Locale.US).format(Date()))
+            .put("entryCount",entries.length())
+        zip.putNextEntry(ZipEntry("metadata.json"))
+        zip.write(metadata.toString().toByteArray(Charsets.UTF_8))
+        zip.closeEntry()
         zip.putNextEntry(ZipEntry("database.json"))
         zip.write(backup.toString(2).toByteArray(Charsets.UTF_8))
         zip.closeEntry()
@@ -181,13 +209,18 @@ private fun createMediaBackup(context: Context, db: KeepDb, output: java.io.Outp
 private fun restoreMediaBackup(context: Context, db: KeepDb, input: java.io.InputStream) {
     val archived = HashMap<String, ByteArray>()
     var totalBytes = 0L
+    var entryCount = 0
     ZipInputStream(input).use { zip ->
         while (true) {
             val entry = zip.nextEntry ?: break
             if (!entry.isDirectory) {
-                if (entry.name != "database.json" && !entry.name.startsWith("media/")) {
+                entryCount++
+                if(entryCount>5002) throw IllegalArgumentException("Backup berisi terlalu banyak file")
+                val name=entry.name
+                if(name!="database.json" && name!="metadata.json" && !(name.startsWith("media/") && !name.contains("..") && !name.contains('\\\\'))) {
                     throw IllegalArgumentException("Isi backup tidak dikenal")
                 }
+                if(archived.containsKey(name)) throw IllegalArgumentException("Backup memiliki nama file duplikat")
                 val buffer = ByteArrayOutputStream()
                 val chunk = ByteArray(8192)
                 while (true) {
@@ -197,7 +230,7 @@ private fun restoreMediaBackup(context: Context, db: KeepDb, input: java.io.Inpu
                     if (totalBytes > 100L * 1024L * 1024L) throw IllegalArgumentException("Ukuran backup melebihi 100 MB")
                     buffer.write(chunk, 0, count)
                 }
-                archived[entry.name] = buffer.toByteArray()
+                archived[name] = buffer.toByteArray()
             }
             zip.closeEntry()
         }
@@ -205,23 +238,46 @@ private fun restoreMediaBackup(context: Context, db: KeepDb, input: java.io.Inpu
     val databaseBytes = archived["database.json"] ?: throw IllegalArgumentException("database.json tidak ditemukan")
     val backup = JSONObject(databaseBytes.toString(Charsets.UTF_8))
     if (backup.optString("format") != "keeplife-backup-v1") throw IllegalArgumentException("Versi format backup tidak didukung")
-    val entries = backup.getJSONArray("entries")
-    val mediaDir = File(context.filesDir, "media_restore").apply { if (!exists() && !mkdirs()) throw IllegalStateException("Tidak dapat membuat folder media") }
-    for (index in 0 until entries.length()) {
-        val item = entries.getJSONObject(index)
-        val mediaEntry = item.optString("mediaEntry")
-        if (mediaEntry.isNotBlank()) {
-            if (!mediaEntry.startsWith("media/")) throw IllegalArgumentException("Referensi media tidak valid")
-            val bytes = archived[mediaEntry] ?: throw IllegalArgumentException("File media tidak lengkap: $mediaEntry")
-            val originalName = mediaEntry.substringAfterLast('/').substringAfter('_')
-                .replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "memo.bin" }
-            val destination = File(mediaDir, "${System.currentTimeMillis()}_${index}_${originalName}")
-            destination.outputStream().use { it.write(bytes) }
-            item.put("body", destination.absolutePath)
+    archived["metadata.json"]?.let {
+        val metadata=JSONObject(it.toString(Charsets.UTF_8))
+        if(metadata.optString("format")!="keeplife-backup-v1" || metadata.optInt("entryCount",-1)!=backup.getJSONArray("entries").length()) {
+            throw IllegalArgumentException("Metadata backup tidak sesuai")
         }
-        item.remove("mediaEntry")
     }
-    db.importJson(backup.toString())
+    val entries = backup.getJSONArray("entries")
+    val mediaReferences=HashSet<String>()
+    for(index in 0 until entries.length()) {
+        val item=entries.getJSONObject(index)
+        val kind=item.optString("kind")
+        val mediaEntry=item.optString("mediaEntry")
+        if(kind=="voice" || kind=="photo") {
+            if(mediaEntry.isBlank() || !mediaEntry.startsWith("media/") || !mediaReferences.add(mediaEntry) || !archived.containsKey(mediaEntry)) {
+                throw IllegalArgumentException("Referensi media tidak lengkap atau duplikat")
+            }
+        } else if(mediaEntry.isNotBlank()) throw IllegalArgumentException("Referensi media tidak sesuai jenis data")
+    }
+    val mediaDir=File(context.filesDir,"media").apply { if(!exists() && !mkdirs()) throw IllegalStateException("Tidak dapat membuat folder media") }
+    val createdFiles=mutableListOf<File>()
+    try {
+        for(index in 0 until entries.length()) {
+            val item=entries.getJSONObject(index)
+            val mediaEntry=item.optString("mediaEntry")
+            if(mediaEntry.isNotBlank()) {
+                val originalName=mediaEntry.substringAfterLast('/').substringAfter('_')
+                    .replace(Regex("[^A-Za-z0-9._-]"),"_").ifBlank { "memo.bin" }
+                val destination=File(mediaDir,"restore_${System.currentTimeMillis()}_${index}_${originalName}")
+                destination.outputStream().use { it.write(archived.getValue(mediaEntry)) }
+                if(!destination.isFile || destination.length()==0L) throw IllegalStateException("Gagal menulis file media")
+                createdFiles.add(destination)
+                item.put("body",destination.absolutePath)
+            }
+            item.remove("mediaEntry")
+        }
+        db.importJson(backup.toString())
+    } catch(e:Exception) {
+        createdFiles.forEach { it.delete() }
+        throw e
+    }
 }
 
 class MainActivity : ComponentActivity() {
