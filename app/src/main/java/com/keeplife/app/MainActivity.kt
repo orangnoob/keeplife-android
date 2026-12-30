@@ -13,6 +13,8 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.os.Build
 import android.os.Bundle
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -90,6 +92,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         createChannel()
         setContent { KeepLifeRoot(KeepDb(this)) }
+    }
+    override fun onResume() {
+        super.onResume()
+        KeepDb(this).all().filter { it.reminder && !it.done }.forEach { scheduleReminder(this,it) }
     }
     private fun createChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
@@ -220,6 +226,9 @@ private fun KeepLifeRoot(db: KeepDb) {
         if(showEditor) EntryEditor(editing,addingKind,{showEditor=false;editing=null},{e->
             val id=db.save(e); val saved=e.copy(id=id); if(saved.reminder) {
                 if(Build.VERSION.SDK_INT>=33 && ContextCompat.checkSelfPermission(context,Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED) requestNotification.launch(Manifest.permission.POST_NOTIFICATIONS)
+                if(Build.VERSION.SDK_INT>=31 && !context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()) {
+                    context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,Uri.parse("package:${context.packageName}")))
+                }
                 scheduleReminder(context,saved)
             } else cancelReminder(context,saved)
             refresh(); showEditor=false; editing=null
