@@ -409,7 +409,8 @@ private fun GlobalCalendarEvents() {
     var error by remember { mutableStateOf<String?>(null) }
     val year=Calendar.getInstance().get(Calendar.YEAR)
     fun sync() { loading=true;error=null;fetchGlobalHolidays(country,year) { data,err->holidays=data;error=err;loading=false } }
-    LaunchedEffect(Unit) { fetchAvailableCountries { if(it.isNotEmpty()) countryOptions=it } }\n    LaunchedEffect(country,year) { sync() }
+    LaunchedEffect(Unit) { fetchAvailableCountries { if(it.isNotEmpty()) countryOptions=it } }
+    LaunchedEffect(country,year) { sync() }
     Column(Modifier.fillMaxWidth().padding(12.dp)) {
         Text("Kalender global · $year",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
         Text("Hari libur nasional berdasarkan negara.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
@@ -473,7 +474,11 @@ private fun JournalScreen(entries:List<Entry>,onEdit:(Entry)->Unit,onDelete:(Ent
                     if(e.kind=="voice") {
                         OutlinedButton(onClick={try { val p=MediaPlayer();p.setDataSource(e.body);p.setOnCompletionListener{it.release()};p.prepare();p.start() } catch(_:Exception){android.widget.Toast.makeText(context,"Audio tidak dapat diputar",android.widget.Toast.LENGTH_SHORT).show()}) { Icon(Icons.Outlined.PlayArrow,null);Text("Putar rekaman") }
                     }
-                    if(e.kind=="photo") {\n                        val bitmap=remember(e.body) { BitmapFactory.decodeFile(e.body)?.asImageBitmap() }\n                        if(bitmap!=null) Image(bitmap=bitmap,contentDescription=e.title,modifier=Modifier.fillMaxWidth().height(190.dp),contentScale=ContentScale.Crop)\n                        else Text("File foto tidak ditemukan di penyimpanan aplikasi.")\n                    }
+                    if(e.kind=="photo") {
+                        val bitmap=remember(e.body) { BitmapFactory.decodeFile(e.body)?.asImageBitmap() }
+                        if(bitmap!=null) Image(bitmap=bitmap,contentDescription=e.title,modifier=Modifier.fillMaxWidth().height(190.dp),contentScale=ContentScale.Crop)
+                        else Text("File foto tidak ditemukan di penyimpanan aplikasi.")
+                    }
                 } }
             }
         }
