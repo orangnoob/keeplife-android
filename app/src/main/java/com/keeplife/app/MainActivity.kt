@@ -326,6 +326,7 @@ private fun EntryEditor(existing: Entry?, kind: String, onCancel:()->Unit, onSav
     var repeat by remember(existing) { mutableStateOf(existing?.repeat ?: "Tidak") }
     var done by remember(existing) { mutableStateOf(existing?.done ?: false) }
     var reminder by remember(existing) { mutableStateOf(existing?.reminder ?: false) }
+    var reminderTime by remember(existing) { mutableStateOf(existing?.reminderTime ?: "09:00") }
     val label=when(existing?.kind ?: kind) {"task"->"Tugas";"note"->"Catatan";"habit"->"Kebiasaan";"goal"->"Target";"important"->"Tanggal penting";"journal"->"Daily Journal";else->"Brain dump"}
     AlertDialog(onDismissRequest=onCancel,title={Text(if(existing==null) "Tambah $label" else "Edit $label")},text={
         Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -333,7 +334,6 @@ private fun EntryEditor(existing: Entry?, kind: String, onCancel:()->Unit, onSav
             OutlinedTextField(body,{body=it},label={Text(if(type=="note") "Isi catatan / checklist" else "Deskripsi (opsional)")},minLines=2)
             if(type=="note") TextButton(onClick={body=if(body.isBlank()) "[ ] " else body.trimEnd()+"\n[ ] "}) { Text("Tambah item checklist") }
             if(type=="task" || type=="important" || type=="goal" || type=="journal") OutlinedTextField(due,{due=it},label={Text("Tanggal (YYYY-MM-DD)")},singleLine=true)
-            var reminderTime by remember(existing) { mutableStateOf(existing?.reminderTime ?: "09:00") }
             if(type=="task") {
                 Text("Prioritas")
                 Row { (1..3).forEach { p->FilterChip(selected=priority==p,onClick={priority=p},label={Text(when(p){1->"Rendah";2->"Normal";else->"Tinggi"})},modifier=Modifier.padding(end=4.dp)) } }
@@ -398,9 +398,11 @@ private fun fetchGlobalHolidays(country:String, year:Int, callback:(List<GlobalH
     }.start()
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun GlobalCalendarEvents() {
     var country by remember { mutableStateOf("ID") }
+    var countryOptions by remember { mutableStateOf(holidayCountries) }
     var expanded by remember { mutableStateOf(false) }
     var holidays by remember { mutableStateOf<List<GlobalHoliday>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
