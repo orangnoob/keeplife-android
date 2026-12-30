@@ -27,6 +27,7 @@ import java.util.zip.ZipOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import android.provider.Settings
+import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -391,7 +392,18 @@ private fun KeepLifeRoot(db: KeepDb) {
     val refresh={ entries=db.all() }
     val requestNotification=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val export=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
-        if(uri!=null) try { context.contentResolver.openOutputStream(uri)?.use { createMediaBackup(context,db,it) }; info="Backup data dan media berhasil disimpan" } catch(e:Exception){info="Gagal backup: ${e.message}"}
+        if(uri!=null) try {
+            val stream=context.contentResolver.openOutputStream(uri) ?: throw IllegalStateException("File tujuan tidak dapat dibuka")
+            stream.use { createMediaBackup(context,db,it) }
+            var sizeBytes=0L
+            context.contentResolver.query(uri,arrayOf(OpenableColumns.SIZE),null,null,null)?.use { cursor ->
+                val column=cursor.getColumnIndex(OpenableColumns.SIZE)
+                if(column>=0 && cursor.moveToFirst() && !cursor.isNull(column)) sizeBytes=cursor.getLong(column)
+            }
+            val sizeLabel=if(sizeBytes>0L) String.format(Locale.US,"%.2f MB",sizeBytes/1024.0/1024.0) else "ukuran tidak tersedia"
+            val dateLabel=SimpleDateFormat("dd MMM yyyy, HH:mm",Locale("id","ID")).format(Date())
+            info="Backup berhasil disimpan · $sizeLabel · $dateLabel"
+        } catch(e:Exception){info="Gagal backup: ${e.message}"}
     }
     val import=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if(uri!=null) try { val bytes=context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: throw IllegalArgumentException("File tidak dapat dibuka"); val first=bytes.firstOrNull { !it.toInt().toChar().isWhitespace() }?.toInt()?.toChar(); if(first=='{') db.importJson(bytes.toString(Charsets.UTF_8)) else restoreMediaBackup(context,db,bytes.inputStream()); db.all().filter { it.reminder && !it.done }.forEach { scheduleReminder(context,it) }; refresh(); info="Restore data dan media berhasil" } catch(e:Exception){info="File backup tidak valid: \${e.message}"}
