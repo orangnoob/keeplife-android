@@ -25,7 +25,8 @@ This roadmap tracks the work required for a stable Android release. Features are
 - [x] First Home dashboard redesign: productivity summary, compact metrics, focus tasks, and Library shortcut
 - [x] First Settings redesign: grouped cards for theme, backup/restore, notifications, and app information
 - [x] Persist light/dark theme preference across app restarts
-- [ ] Refine Library category navigation and reusable visual components
+- [x] Implement Library category navigation cards with icons, item counts, and selected-category state
+- [ ] Extract reusable visual components and refine category navigation behavior
 - [ ] Standardize spacing, typography, colors, and component shapes across feature screens
 - [ ] Add consistent empty, loading, and error states
 - [ ] Accessibility and small-screen layout review
@@ -47,8 +48,8 @@ This roadmap tracks the work required for a stable Android release. Features are
 - [ ] Publish stable v1.0.0 APK
 
 ## Implementation rules
-1. Work in feature branches; do not overwrite the current stable release during development.
-2. Every feature change must pass GitHub Actions before merge.
+1. Commit incremental changes directly to `main`, as agreed for this repository.
+2. Every feature change must pass GitHub Actions before continuing.
 3. Do not mark a feature complete based only on compilation; verify behavior on a real Android device.
 4. Keep user data local by default. Clearly disclose any network-dependent feature.
 5. Never commit signing keys, passwords, or other secrets.
