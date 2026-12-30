@@ -680,7 +680,7 @@ private fun HomeScreen(entries: List<Entry>, onOpen:(Int)->Unit, onEdit:(Entry)-
                     }
                 }
             } else todayTasks.forEach { entry ->
-                Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(16.dp),onClick={onEdit(entry)}) {
+                Card(onClick={onEdit(entry)},modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(16.dp)) {
                     Row(Modifier.padding(horizontal=14.dp,vertical=12.dp),verticalAlignment=Alignment.CenterVertically) {
                         Icon(Icons.Outlined.RadioButtonUnchecked,null,tint=MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.width(12.dp))
