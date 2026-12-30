@@ -64,7 +64,9 @@ private data class Entry(
     val repeat: String = "Tidak", val reminder: Boolean = false, val reminderTime: String = "09:00"
 )
 
-private class KeepDb(context: Context) : SQLiteOpenHelper(context, "keeplife.db", null, 2) {
+private data class HabitLog(val habitId: Long, val date: String)
+
+private class KeepDb(context: Context) : SQLiteOpenHelper(context, "keeplife.db", null, 3) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE entries(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', due TEXT NOT NULL DEFAULT '', priority INTEGER NOT NULL DEFAULT 1, done INTEGER NOT NULL DEFAULT 0, repeat TEXT NOT NULL DEFAULT 'Tidak', reminder INTEGER NOT NULL DEFAULT 0, reminder_time TEXT NOT NULL DEFAULT '09:00')")
     }
