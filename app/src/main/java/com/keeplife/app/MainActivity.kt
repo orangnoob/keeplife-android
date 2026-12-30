@@ -907,6 +907,24 @@ private fun EntryEditor(existing: Entry?, kind: String, onCancel:()->Unit, onSav
                     Text("Target mingguan: $priority hari")
                     Slider(value=priority.coerceIn(1,7).toFloat(),onValueChange={priority=it.toInt().coerceIn(1,7)},valueRange=1f..7f,steps=5)
                 }
+                Row(verticalAlignment=Alignment.CenterVertically) {
+                    Checkbox(checked=reminder,onCheckedChange={ reminder=it; if(it && due.isBlank()) due=today() })
+                    Text("Aktifkan pengingat habit")
+                }
+                if(reminder) {
+                    OutlinedTextField(due,{due=it;validation=""},label={Text("Mulai tanggal (YYYY-MM-DD)")},singleLine=true)
+                    TextButton(onClick={
+                        val c=Calendar.getInstance()
+                        try { val parts=due.split("-"); if(parts.size==3) c.set(parts[0].toInt(),parts[1].toInt()-1,parts[2].toInt()) } catch(_:Exception) {}
+                        DatePickerDialog(context,{_,y,m,d->due=String.format(Locale.US,"%04d-%02d-%02d",y,m+1,d);validation=""},c.get(Calendar.YEAR),c.get(Calendar.MONTH),c.get(Calendar.DAY_OF_MONTH)).show()
+                    }) { Text("Pilih tanggal mulai") }
+                    OutlinedTextField(reminderTime,{reminderTime=it;validation=""},label={Text("Jam alarm (HH:mm)")},singleLine=true)
+                    TextButton(onClick={
+                        val p=reminderTime.split(":"); val h=p.getOrNull(0)?.toIntOrNull() ?: 9; val m=p.getOrNull(1)?.toIntOrNull() ?: 0
+                        TimePickerDialog(context,{_,hour,minute->reminderTime=String.format(Locale.US,"%02d:%02d",hour,minute);validation=""},h,m,true).show()
+                    }) { Text("Pilih jam") }
+                    Text("Pengingat mengikuti frekuensi habit: $repeat.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
             if(validation.isNotBlank()) Text(validation,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
         }
