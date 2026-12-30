@@ -173,8 +173,8 @@ private fun KeepLifeRoot(db: KeepDb) {
                     3->e.kind=="note" || e.kind=="inbox"; 4->e.kind=="habit"; else->true
                 }}
                 when(tab) {
-                    0 -> HomeScreen(entries, onOpen={tab=it}, onEdit={editing=it;showEditor=true})
-                    1 -> EntryList(filtered,{editing=it;showEditor=true},{e,done->
+                    0 -> HomeScreen(entries, onOpen={tab=it}, onEdit={editing=it;addingKind=it.kind;showEditor=true})
+                    1 -> EntryList(filtered,{editing=it;addingKind=it.kind;showEditor=true},{e,done->
                         db.save(e.copy(done=done))
                         if(done && e.repeat!="Tidak") db.save(e.copy(id=0,done=false,due=nextDate(e.due,e.repeat)))
                         refresh()
@@ -191,7 +191,7 @@ private fun KeepLifeRoot(db: KeepDb) {
                         EntryList(dayEntries,{editing=it;addingKind=it.kind;showEditor=true},{ e, done -> db.save(e.copy(done=done)); refresh() },{ e -> db.delete(e.id); refresh() })
                     }
                     3 -> EntryList(filtered,{editing=it;addingKind=it.kind;showEditor=true},{ e, done -> db.save(e.copy(done=done)); refresh() },{ e -> db.delete(e.id); refresh() })
-                    4 -> EntryList(filtered,{editing=it;showEditor=true},{e,done->{db.save(e.copy(done=done));refresh()},{db.delete(it.id);refresh()})
+                    4 -> EntryList(filtered,{editing=it;addingKind=it.kind;showEditor=true},{ e, done -> db.save(e.copy(done=done)); refresh() },{ e -> db.delete(e.id); refresh() })
                 }
                 if(tab==0) Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                     AssistChip(onClick={addingKind="goal";showEditor=true},label={Text("Target")},leadingIcon={Icon(Icons.Outlined.Flag,null)})
@@ -222,7 +222,7 @@ private fun HomeScreen(entries: List<Entry>, onOpen:(Int)->Unit, onEdit:(Entry)-
         Card(shape=RoundedCornerShape(22.dp),modifier=Modifier.fillMaxWidth()) { Column(Modifier.padding(18.dp)) {
             Text("Produktivitas harian",fontWeight=FontWeight.SemiBold)
             Text("$done dari ${tasks.size} tugas selesai",style=MaterialTheme.typography.titleLarge)
-            LinearProgressIndicator(progress={if(tasks.isEmpty()) 0f else done.toFloat()/tasks.size},Modifier.fillMaxWidth().padding(top=12.dp))
+            LinearProgressIndicator(progress=if(tasks.isEmpty()) 0f else done.toFloat()/tasks.size,modifier=Modifier.fillMaxWidth().padding(top=12.dp))
         } }
         Spacer(Modifier.height(14.dp))
         Text("Ringkasan",fontWeight=FontWeight.SemiBold)
