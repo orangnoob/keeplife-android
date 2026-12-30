@@ -17,7 +17,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.*\nimport androidx.compose.foundation.verticalScroll\nimport androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -180,7 +180,7 @@ private fun KeepLifeRoot(db: KeepDb) {
                 }}
                 if(search.isNotBlank()) EntryList(entries.filter { (it.title+" "+it.body).contains(search,true) },{editing=it;addingKind=it.kind;showEditor=true},{ e, done -> db.save(e.copy(done=done,due=if(e.kind=="habit" && done) today() else if(e.kind=="habit") "" else e.due)); refresh() },{ e -> cancelReminder(context,e); db.delete(e.id); refresh() })
                 else when(tab) {
-                    0 -> HomeScreen(entries, onOpen={tab=it}, onEdit={editing=it;addingKind=it.kind;showEditor=true})
+                    0 -> HomeScreen(entries, onOpen={tab=it}, onEdit={editing=it;addingKind=it.kind;showEditor=true}, onDelete={cancelReminder(context,it);db.delete(it.id);refresh()})
                     1 -> EntryList(filtered,{editing=it;addingKind=it.kind;showEditor=true},{e,done->
                         db.save(e.copy(done=done))
                         if(done && e.repeat!="Tidak") db.save(e.copy(id=0,done=false,due=nextDate(e.due,e.repeat)))
@@ -219,10 +219,10 @@ private fun KeepLifeRoot(db: KeepDb) {
 }
 
 @Composable
-private fun HomeScreen(entries: List<Entry>, onOpen:(Int)->Unit, onEdit:(Entry)->Unit) {
+private fun HomeScreen(entries: List<Entry>, onOpen:(Int)->Unit, onEdit:(Entry)->Unit, onDelete:(Entry)->Unit) {
     val tasks=entries.filter{it.kind=="task"}
     val done=tasks.count{it.done}
-    Column(Modifier.fillMaxSize().padding(18.dp)) {
+    Column(Modifier.fillMaxSize().padding(18.dp).verticalScroll(rememberScrollState())) {
         Text("Hari ini",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
         Text(SimpleDateFormat("EEEE, d MMMM yyyy",Locale("id","ID")).format(Date()),color=MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(16.dp))
