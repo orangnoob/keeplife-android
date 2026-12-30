@@ -289,8 +289,7 @@ private fun EntryList(entries: List<Entry>, onEdit:(Entry)->Unit, onToggle:(Entr
                                     Checkbox(line.startsWith("[x]"),{ checked ->
                                         val lines=e.body.lines().toMutableList()
                                         lines[index]=(if(checked) "[x]" else "[ ]")+line.drop(3)
-                                        onToggle(e.copy(body=lines.joinToString("
-")),e.done)
+                                        onToggle(e.copy(body=lines.joinToString("\n")),e.done)
                                     })
                                     Text(line.drop(3),style=MaterialTheme.typography.bodySmall)
                                 } else if(line.isNotBlank()) Text(line,style=MaterialTheme.typography.bodySmall)
@@ -321,8 +320,7 @@ private fun EntryEditor(existing: Entry?, kind: String, onCancel:()->Unit, onSav
         Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(title,{title=it},label={Text("Judul")},singleLine=true)
             OutlinedTextField(body,{body=it},label={Text(if(type=="note") "Isi catatan / checklist" else "Deskripsi (opsional)")},minLines=2)
-            if(type=="note") TextButton(onClick={body=if(body.isBlank()) "[ ] " else body.trimEnd()+"
-[ ] "}) { Text("Tambah item checklist") }
+            if(type=="note") TextButton(onClick={body=if(body.isBlank()) "[ ] " else body.trimEnd()+"\n[ ] "}) { Text("Tambah item checklist") }
             if(type=="task" || type=="important" || type=="goal") OutlinedTextField(due,{due=it},label={Text("Tanggal (YYYY-MM-DD)")},singleLine=true)
             if(type=="task") {
                 Text("Prioritas")
