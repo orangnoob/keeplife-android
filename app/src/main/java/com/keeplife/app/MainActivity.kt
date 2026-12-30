@@ -1,7 +1,10 @@
 package com.keeplife.app
 
 import android.Manifest
+import android.app.Activity
 import android.app.AlarmManager
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -16,17 +19,26 @@ import android.os.Bundle
 import android.net.Uri
 import android.media.MediaRecorder
 import android.media.MediaPlayer
+import android.media.RingtoneManager
+import android.media.AudioAttributes
 import android.graphics.BitmapFactory
 import java.io.File
+import java.io.ByteArrayOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import android.provider.Settings
+import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -38,6 +50,7 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.Modifier
@@ -51,6 +64,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 private data class Entry(
     val id: Long = 0, val kind: String, val title: String, val body: String = "",
@@ -58,11 +72,25 @@ private data class Entry(
     val repeat: String = "Tidak", val reminder: Boolean = false, val reminderTime: String = "09:00"
 )
 
-private class KeepDb(context: Context) : SQLiteOpenHelper(context, "keeplife.db", null, 2) {
+private fun isValidDate(value:String):Boolean = try {
+    val f=SimpleDateFormat("yyyy-MM-dd",Locale.US).apply { isLenient=false }
+    f.parse(value)?.let { f.format(it)==value }==true
+} catch(_:Exception){false}
+
+private data class HabitLog(val habitId: Long, val date: String)
+
+private class KeepDb(context: Context) : SQLiteOpenHelper(context, "keeplife.db", null, 3) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE entries(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', due TEXT NOT NULL DEFAULT '', priority INTEGER NOT NULL DEFAULT 1, done INTEGER NOT NULL DEFAULT 0, repeat TEXT NOT NULL DEFAULT 'Tidak', reminder INTEGER NOT NULL DEFAULT 0, reminder_time TEXT NOT NULL DEFAULT '09:00')")
+        db.execSQL("CREATE TABLE habit_logs(habit_id INTEGER NOT NULL, log_date TEXT NOT NULL, PRIMARY KEY(habit_id,log_date))")
     }
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) { if(oldVersion < 2) db.execSQL("ALTER TABLE entries ADD COLUMN reminder_time TEXT NOT NULL DEFAULT '09:00'") }
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if(oldVersion < 2) db.execSQL("ALTER TABLE entries ADD COLUMN reminder_time TEXT NOT NULL DEFAULT '09:00'")
+        if(oldVersion < 3) {
+            db.execSQL("CREATE TABLE habit_logs(habit_id INTEGER NOT NULL, log_date TEXT NOT NULL, PRIMARY KEY(habit_id,log_date))")
+            db.execSQL("INSERT OR IGNORE INTO habit_logs(habit_id,log_date) SELECT id,CASE WHEN due='' THEN date('now','localtime') ELSE due END FROM entries WHERE kind='habit' AND done=1")
+        }
+    }
     fun all(): List<Entry> {
         val result = mutableListOf<Entry>()
         readableDatabase.rawQuery("SELECT id,kind,title,body,due,priority,done,repeat,reminder,reminder_time FROM entries ORDER BY due,title", null).use { c ->
@@ -79,23 +107,180 @@ private class KeepDb(context: Context) : SQLiteOpenHelper(context, "keeplife.db"
             writableDatabase.update("entries",values,"id=?", arrayOf(e.id.toString())); e.id
         }
     }
-    fun delete(id: Long) { writableDatabase.delete("entries","id=?", arrayOf(id.toString())) }
+    fun delete(id: Long) {
+        writableDatabase.delete("habit_logs","habit_id=?",arrayOf(id.toString()))
+        writableDatabase.delete("entries","id=?",arrayOf(id.toString()))
+    }
+    fun habitDates(habitId: Long): List<String> {
+        val dates=mutableListOf<String>()
+        readableDatabase.rawQuery("SELECT log_date FROM habit_logs WHERE habit_id=? ORDER BY log_date",arrayOf(habitId.toString())).use { c -> while(c.moveToNext()) dates += c.getString(0) }
+        return dates
+    }
+    fun setHabitDone(habitId: Long, date: String, done: Boolean) {
+        if(done) writableDatabase.execSQL("INSERT OR IGNORE INTO habit_logs(habit_id,log_date) VALUES(?,?)",arrayOf(habitId,date))
+        else writableDatabase.delete("habit_logs","habit_id=? AND log_date=?",arrayOf(habitId.toString(),date))
+        val latest=habitDates(habitId).lastOrNull().orEmpty()
+        val entry=all().firstOrNull { it.id==habitId } ?: return
+        save(entry.copy(done=latest==today(),due=latest))
+    }
     fun exportJson(): String {
         val array = JSONArray()
-        all().forEach { e -> array.put(JSONObject().put("kind",e.kind).put("title",e.title).put("body",e.body).put("due",e.due).put("priority",e.priority).put("done",e.done).put("repeat",e.repeat).put("reminder",e.reminder).put("reminderTime",e.reminderTime)) }
-        return JSONObject().put("format","keeplife-backup-v1").put("entries",array).toString(2)
+        all().forEach { e -> array.put(JSONObject().put("id",e.id).put("kind",e.kind).put("title",e.title).put("body",e.body).put("due",e.due).put("priority",e.priority).put("done",e.done).put("repeat",e.repeat).put("reminder",e.reminder).put("reminderTime",e.reminderTime)) }
+        val logs=JSONArray()
+        all().filter { it.kind=="habit" }.forEach { habit -> habitDates(habit.id).forEach { date -> logs.put(JSONObject().put("habitId",habit.id).put("date",date)) } }
+        return JSONObject().put("format","keeplife-backup-v1").put("entries",array).put("habitLogs",logs).toString(2)
     }
     fun importJson(raw: String) {
-        val arr = JSONObject(raw).getJSONArray("entries")
+        val root=JSONObject(raw)
+        val arr=root.getJSONArray("entries")
+        if(arr.length()>10000) throw IllegalArgumentException("Jumlah data backup terlalu banyak")
+        val allowedKinds=setOf("task","note","habit","goal","important","inbox","journal","voice","photo")
+        val allowedRepeats=setOf("Tidak","Harian","Mingguan","Bulanan")
+        for(i in 0 until arr.length()) {
+            val o=arr.getJSONObject(i)
+            val kind=o.optString("kind")
+            val title=o.optString("title").trim()
+            val due=o.optString("due")
+            val repeat=o.optString("repeat","Tidak")
+            val time=o.optString("reminderTime","09:00")
+            val parts=time.split(":")
+            val timeValid=parts.size==2 && (parts[0].toIntOrNull() ?: -1) in 0..23 && (parts[1].toIntOrNull() ?: -1) in 0..59
+            if(kind !in allowedKinds || title.isBlank()) throw IllegalArgumentException("Data backup memiliki jenis atau judul yang tidak valid")
+            if(due.isNotBlank() && !isValidDate(due)) throw IllegalArgumentException("Tanggal pada backup tidak valid")
+            if(repeat !in allowedRepeats || !timeValid) throw IllegalArgumentException("Pengaturan pengulangan atau jam backup tidak valid")
+            if(o.optBoolean("reminder") && (due.isBlank() || !timeValid)) throw IllegalArgumentException("Pengingat pada backup tidak valid")
+        }
+        val logs=root.optJSONArray("habitLogs") ?: JSONArray()
+        if(logs.length()>100000) throw IllegalArgumentException("Riwayat habit backup terlalu banyak")
+        for(i in 0 until logs.length()) {
+            val log=logs.getJSONObject(i)
+            if(!isValidDate(log.optString("date"))) throw IllegalArgumentException("Tanggal riwayat habit tidak valid")
+        }
         writableDatabase.beginTransaction()
         try {
+            writableDatabase.delete("habit_logs",null,null)
             writableDatabase.delete("entries",null,null)
+            val idMap=HashMap<Long,Long>()
             for(i in 0 until arr.length()) {
                 val o=arr.getJSONObject(i)
-                save(Entry(kind=o.getString("kind"),title=o.getString("title"),body=o.optString("body"),due=o.optString("due"),priority=o.optInt("priority",1),done=o.optBoolean("done"),repeat=o.optString("repeat","Tidak"),reminder=o.optBoolean("reminder"),reminderTime=o.optString("reminderTime","09:00")))
+                val oldId=o.optLong("id",0L)
+                val newId=save(Entry(kind=o.getString("kind"),title=o.getString("title").trim(),body=o.optString("body"),due=o.optString("due"),priority=o.optInt("priority",1),done=o.optBoolean("done"),repeat=o.optString("repeat","Tidak"),reminder=o.optBoolean("reminder"),reminderTime=o.optString("reminderTime","09:00")))
+                if(oldId>0L) idMap[oldId]=newId
+            }
+            for(i in 0 until logs.length()) {
+                val log=logs.getJSONObject(i)
+                val mapped=idMap[log.optLong("habitId",0L)] ?: continue
+                val date=log.optString("date")
+                writableDatabase.execSQL("INSERT OR IGNORE INTO habit_logs(habit_id,log_date) VALUES(?,?)",arrayOf(mapped,date))
             }
             writableDatabase.setTransactionSuccessful()
         } finally { writableDatabase.endTransaction() }
+    }
+}
+
+
+private fun createMediaBackup(context: Context, db: KeepDb, output: java.io.OutputStream) {
+    ZipOutputStream(output).use { zip ->
+        val backup = JSONObject(db.exportJson())
+        val entries = backup.getJSONArray("entries")
+        for (index in 0 until entries.length()) {
+            val item = entries.getJSONObject(index)
+            val kind = item.optString("kind")
+            if (kind == "voice" || kind == "photo") {
+                val file = File(item.optString("body"))
+                if (!file.isFile || file.length() <= 0L) throw IllegalStateException("File media tidak ditemukan atau kosong: ${item.optString("title")}")
+                val safeName = file.name.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                val archivePath = "media/${index}_${safeName}"
+                zip.putNextEntry(ZipEntry(archivePath))
+                file.inputStream().use { it.copyTo(zip) }
+                zip.closeEntry()
+                item.put("mediaEntry", archivePath)
+            }
+        }
+        val metadata=JSONObject()
+            .put("format","keeplife-backup-v1")
+            .put("createdAt",SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX",Locale.US).format(Date()))
+            .put("entryCount",entries.length())
+        zip.putNextEntry(ZipEntry("metadata.json"))
+        zip.write(metadata.toString().toByteArray(Charsets.UTF_8))
+        zip.closeEntry()
+        zip.putNextEntry(ZipEntry("database.json"))
+        zip.write(backup.toString(2).toByteArray(Charsets.UTF_8))
+        zip.closeEntry()
+    }
+}
+
+private fun restoreMediaBackup(context: Context, db: KeepDb, input: java.io.InputStream) {
+    val archived = HashMap<String, ByteArray>()
+    var totalBytes = 0L
+    var entryCount = 0
+    ZipInputStream(input).use { zip ->
+        while (true) {
+            val entry = zip.nextEntry ?: break
+            if (!entry.isDirectory) {
+                entryCount++
+                if(entryCount>5002) throw IllegalArgumentException("Backup berisi terlalu banyak file")
+                val name=entry.name
+                if(name!="database.json" && name!="metadata.json" && !(name.startsWith("media/") && !name.contains("..") && !name.contains('\\'))) {
+                    throw IllegalArgumentException("Isi backup tidak dikenal")
+                }
+                if(archived.containsKey(name)) throw IllegalArgumentException("Backup memiliki nama file duplikat")
+                val buffer = ByteArrayOutputStream()
+                val chunk = ByteArray(8192)
+                while (true) {
+                    val count = zip.read(chunk)
+                    if (count < 0) break
+                    totalBytes += count
+                    if (totalBytes > 100L * 1024L * 1024L) throw IllegalArgumentException("Ukuran backup melebihi 100 MB")
+                    buffer.write(chunk, 0, count)
+                }
+                archived[name] = buffer.toByteArray()
+            }
+            zip.closeEntry()
+        }
+    }
+    val databaseBytes = archived["database.json"] ?: throw IllegalArgumentException("database.json tidak ditemukan")
+    val backup = JSONObject(databaseBytes.toString(Charsets.UTF_8))
+    if (backup.optString("format") != "keeplife-backup-v1") throw IllegalArgumentException("Versi format backup tidak didukung")
+    archived["metadata.json"]?.let {
+        val metadata=JSONObject(it.toString(Charsets.UTF_8))
+        if(metadata.optString("format")!="keeplife-backup-v1" || metadata.optInt("entryCount",-1)!=backup.getJSONArray("entries").length()) {
+            throw IllegalArgumentException("Metadata backup tidak sesuai")
+        }
+    }
+    val entries = backup.getJSONArray("entries")
+    val mediaReferences=HashSet<String>()
+    for(index in 0 until entries.length()) {
+        val item=entries.getJSONObject(index)
+        val kind=item.optString("kind")
+        val mediaEntry=item.optString("mediaEntry")
+        if(kind=="voice" || kind=="photo") {
+            if(mediaEntry.isBlank() || !mediaEntry.startsWith("media/") || !mediaReferences.add(mediaEntry) || !archived.containsKey(mediaEntry)) {
+                throw IllegalArgumentException("Referensi media tidak lengkap atau duplikat")
+            }
+        } else if(mediaEntry.isNotBlank()) throw IllegalArgumentException("Referensi media tidak sesuai jenis data")
+    }
+    val mediaDir=File(context.filesDir,"media").apply { if(!exists() && !mkdirs()) throw IllegalStateException("Tidak dapat membuat folder media") }
+    val createdFiles=mutableListOf<File>()
+    try {
+        for(index in 0 until entries.length()) {
+            val item=entries.getJSONObject(index)
+            val mediaEntry=item.optString("mediaEntry")
+            if(mediaEntry.isNotBlank()) {
+                val originalName=mediaEntry.substringAfterLast('/').substringAfter('_')
+                    .replace(Regex("[^A-Za-z0-9._-]"),"_").ifBlank { "memo.bin" }
+                val destination=File(mediaDir,"restore_${System.currentTimeMillis()}_${index}_${originalName}")
+                destination.outputStream().use { it.write(archived.getValue(mediaEntry)) }
+                if(!destination.isFile || destination.length()==0L) throw IllegalStateException("Gagal menulis file media")
+                createdFiles.add(destination)
+                item.put("body",destination.absolutePath)
+            }
+            item.remove("mediaEntry")
+        }
+        db.importJson(backup.toString())
+    } catch(e:Exception) {
+        createdFiles.forEach { it.delete() }
+        throw e
     }
 }
 
@@ -109,17 +294,28 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         KeepDb(this).all().filter { it.reminder && !it.done }.forEach { scheduleReminder(this,it) }
     }
-    private fun createChannel() {
-        if (Build.VERSION.SDK_INT >= 26) {
-            val manager=getSystemService(NotificationManager::class.java)
-            manager.createNotificationChannel(NotificationChannel("keeplife_reminders","Pengingat KeepLife",NotificationManager.IMPORTANCE_DEFAULT))
-        }
+    private fun createChannel() { createReminderNotificationChannel(this) }
+}
+
+private fun reminderChannelId(context: Context): String {
+    val sound=context.getSharedPreferences("keeplife_settings",Context.MODE_PRIVATE).getString("notification_sound","") ?: ""
+    return "keeplife_reminders_${sound.hashCode()}"
+}
+private fun createReminderNotificationChannel(context: Context) {
+    if(Build.VERSION.SDK_INT>=26) {
+        val manager=context.getSystemService(NotificationManager::class.java)
+        val sound=context.getSharedPreferences("keeplife_settings",Context.MODE_PRIVATE).getString("notification_sound","") ?: ""
+        val channel=NotificationChannel(reminderChannelId(context),"Pengingat KeepLife",NotificationManager.IMPORTANCE_DEFAULT)
+        val audioAttributes=AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
+        if(sound=="silent") channel.setSound(null,audioAttributes)
+        else if(sound.isNotBlank()) channel.setSound(Uri.parse(sound),audioAttributes)
+        manager.createNotificationChannel(channel)
     }
 }
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if(intent.action==Intent.ACTION_BOOT_COMPLETED) {
+        if(intent.action in listOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_MY_PACKAGE_REPLACED)) {
             KeepDb(context).all().filter { it.reminder && !it.done }.forEach { scheduleReminder(context,it) }
         }
     }
@@ -127,12 +323,52 @@ class BootReceiver : BroadcastReceiver() {
 
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val title=intent.getStringExtra("title") ?: "Pengingat KeepLife"
-        val notification=NotificationCompat.Builder(context,"keeplife_reminders")
-            .setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("KeepLife").setContentText(title)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT).setAutoCancel(true).build()
+        val id=intent.getIntExtra("id",0).toLong()
+        val entry=KeepDb(context).all().firstOrNull { it.id==id } ?: return
+        if(!entry.reminder) return
+        if(entry.done) {
+            if(entry.kind=="habit" && entry.repeat!="Tidak") {
+                val baseDate=if(entry.due.isBlank() || entry.due<today()) today() else entry.due
+                val next=entry.copy(done=false,due=nextDate(baseDate,entry.repeat))
+                KeepDb(context).save(next)
+                scheduleReminder(context,next)
+            }
+            return
+        }
+        val snoozeIntent=PendingIntent.getBroadcast(context,id.toInt(),Intent(context,SnoozeReceiver::class.java).putExtra("id",id.toInt()),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val dismissIntent=PendingIntent.getBroadcast(context,id.toInt()+100000,Intent(context,DismissReminderReceiver::class.java).putExtra("id",id.toInt()),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val notification=NotificationCompat.Builder(context,reminderChannelId(context))
+            .setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("KeepLife")
+            .setContentText(entry.title).setPriority(NotificationCompat.PRIORITY_HIGH).setAutoCancel(true)
+            .addAction(android.R.drawable.ic_lock_idle_alarm,"Tunda 10 menit",snoozeIntent)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel,"Selesai",dismissIntent).build()
         if(Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context,Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED)
-            ContextCompat.getSystemService(context,NotificationManager::class.java)?.notify(intent.getIntExtra("id",1),notification)
+            ContextCompat.getSystemService(context,NotificationManager::class.java)?.notify(id.toInt(),notification)
+        if(entry.repeat!="Tidak") {
+            val next=entry.copy(due=nextDate(entry.due,entry.repeat))
+            KeepDb(context).save(next)
+            scheduleReminder(context,next)
+        }
+    }
+}
+
+
+class SnoozeReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val id=intent.getIntExtra("id",0)
+        if(id==0) return
+        val alarmIntent=Intent(context,ReminderReceiver::class.java).putExtra("id",id)
+        val pending=PendingIntent.getBroadcast(context,id,alarmIntent,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val trigger=System.currentTimeMillis()+10*60*1000L
+        val alarm=context.getSystemService(AlarmManager::class.java)
+        if(Build.VERSION.SDK_INT>=31 && alarm.canScheduleExactAlarms()) alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,trigger,pending)
+        else alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,trigger,pending)
+    }
+}
+class DismissReminderReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val id=intent.getIntExtra("id",0)
+        ContextCompat.getSystemService(context,NotificationManager::class.java)?.cancel(id)
     }
 }
 
@@ -175,13 +411,33 @@ private fun KeepLifeRoot(db: KeepDb) {
     var calendarMode by remember { mutableStateOf("Bulan") }
     var calendarDate by remember { mutableStateOf(today()) }
     var info by remember { mutableStateOf("") }
+    var pendingDelete by remember { mutableStateOf<Entry?>(null) }
     val refresh={ entries=db.all() }
     val requestNotification=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-    val export=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        if(uri!=null) try { context.contentResolver.openOutputStream(uri)?.use { it.write(db.exportJson().toByteArray()) }; info="Backup berhasil disimpan" } catch(e:Exception){info="Gagal backup: ${e.message}"}
+    val soundPicker=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if(result.resultCode==Activity.RESULT_OK) {
+            val picked=result.data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+            context.getSharedPreferences("keeplife_settings",Context.MODE_PRIVATE).edit().putString("notification_sound",picked?.toString() ?: "silent").apply()
+            createReminderNotificationChannel(context)
+            info="Suara notifikasi berhasil diperbarui"
+        }
+    }
+    val export=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if(uri!=null) try {
+            val stream=context.contentResolver.openOutputStream(uri) ?: throw IllegalStateException("File tujuan tidak dapat dibuka")
+            stream.use { createMediaBackup(context,db,it) }
+            var sizeBytes=0L
+            context.contentResolver.query(uri,arrayOf(OpenableColumns.SIZE),null,null,null)?.use { cursor ->
+                val column=cursor.getColumnIndex(OpenableColumns.SIZE)
+                if(column>=0 && cursor.moveToFirst() && !cursor.isNull(column)) sizeBytes=cursor.getLong(column)
+            }
+            val sizeLabel=if(sizeBytes>0L) String.format(Locale.US,"%.2f MB",sizeBytes/1024.0/1024.0) else "ukuran tidak tersedia"
+            val dateLabel=SimpleDateFormat("dd MMM yyyy, HH:mm",Locale("id","ID")).format(Date())
+            info="Backup berhasil disimpan · $sizeLabel · $dateLabel"
+        } catch(e:Exception){info="Gagal backup: ${e.message}"}
     }
     val import=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if(uri!=null) try { val raw=context.contentResolver.openInputStream(uri)?.bufferedReader()?.use{it.readText()} ?: ""; db.importJson(raw); refresh(); info="Restore berhasil" } catch(e:Exception){info="File backup tidak valid: \${e.message}"}
+        if(uri!=null) try { val bytes=context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: throw IllegalArgumentException("File tidak dapat dibuka"); val first=bytes.firstOrNull { !it.toInt().toChar().isWhitespace() }?.toInt()?.toChar(); if(first=='{') db.importJson(bytes.toString(Charsets.UTF_8)) else restoreMediaBackup(context,db,bytes.inputStream()); db.all().filter { it.reminder && !it.done }.forEach { scheduleReminder(context,it) }; refresh(); info="Restore data dan media berhasil" } catch(e:Exception){info="File backup tidak valid: \${e.message}"}
     }
     val colors=if(dark) darkColorScheme(primary= androidx.compose.ui.graphics.Color(0xFFA7C9B6),surface= androidx.compose.ui.graphics.Color(0xFF171A18),background= androidx.compose.ui.graphics.Color(0xFF101311)) else lightColorScheme(primary= androidx.compose.ui.graphics.Color(0xFF416B56),surface= androidx.compose.ui.graphics.Color.White,background= androidx.compose.ui.graphics.Color(0xFFF7F8F6))
     MaterialTheme(colorScheme=colors) {
@@ -208,7 +464,7 @@ private fun KeepLifeRoot(db: KeepDb) {
                 val filtered=entries.filter { search.isBlank() || (it.title+" "+it.body).contains(search,true) }
                 when(tab) {
                     0 -> {
-                        HomeScreen(entries,onOpen={tab=1;librarySection="Tasks"},onEdit={editing=it;addingKind=it.kind;showEditor=true},onDelete={cancelReminder(context,it);db.delete(it.id);refresh()})
+                        HomeScreen(entries,onOpen={tab=1;librarySection="Tasks"},onEdit={editing=it;addingKind=it.kind;showEditor=true},onDelete={pendingDelete=it})
                     }
                     1 -> {
                         val sections=listOf("Tasks","Calendar","Notes","Habits","Journal","Goals","Important Dates","Brain Dump")
@@ -218,20 +474,35 @@ private fun KeepLifeRoot(db: KeepDb) {
                             }
                             when(librarySection) {
                                 "Calendar" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                                    CalendarMonthView(
+                                        entries=filtered.filter { it.kind in listOf("task","goal","important") },
+                                        selectedDate=calendarDate,
+                                        onDateSelected={calendarDate=it},
+                                        onEdit={editing=it;addingKind=it.kind;showEditor=true},
+                                        onToggle={e,done->
+                                            db.save(e.copy(done=done))
+                                            if(e.kind=="task") {
+                                                if(done) cancelReminder(context,e) else if(e.reminder) scheduleReminder(context,e)
+                                                if(done && e.repeat!="Tidak") {
+                                                    val next=e.copy(id=0,done=false,due=nextDate(e.due,e.repeat))
+                                                    val nextId=db.save(next)
+                                                    if(next.reminder) scheduleReminder(context,next.copy(id=nextId))
+                                                }
+                                            }
+                                            refresh()
+                                        },
+                                        onDelete={e->pendingDelete=e}
+                                    )
                                     GlobalCalendarEvents()
-                                    OutlinedTextField(calendarDate,{calendarDate=it},Modifier.fillMaxWidth().padding(horizontal=12.dp),label={Text("Tanggal acuan (YYYY-MM-DD)")},singleLine=true)
-                                    Row(Modifier.fillMaxWidth().padding(horizontal=12.dp),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                                        listOf("Hari","Minggu","Bulan").forEach { m->FilterChip(selected=calendarMode==m,onClick={calendarMode=m},label={Text(m)}) }
-                                    }
-                                    val dayEntries=filtered.filter { it.due.isNotBlank() && when(calendarMode) {"Hari"->it.due==calendarDate;"Minggu"->weekContains(it.due,calendarDate);else->it.due.startsWith(calendarDate.take(7))} }
-                                    EntryList(dayEntries,{editing=it;addingKind=it.kind;showEditor=true},{e,done->db.save(e.copy(done=done));refresh()},{e->cancelReminder(context,e);db.delete(e.id);refresh()})
                                 }
-                                "Journal" -> JournalScreen(entries.filter { it.kind=="journal" || it.kind=="voice" || it.kind=="photo" },onEdit={editing=it;addingKind=it.kind;showEditor=true},onDelete={db.delete(it.id);refresh()},onSaveMedia={kind,title,path->db.save(Entry(kind=kind,title=title,body=path,due=today()));refresh()})
+                                "Journal" -> JournalScreen(entries.filter { it.kind=="journal" || it.kind=="voice" || it.kind=="photo" },onEdit={editing=it;addingKind=it.kind;showEditor=true},onDelete={pendingDelete=it},onSaveMedia={kind,title,path->db.save(Entry(kind=kind,title=title,body=path,due=today()));refresh()})
                                 else -> {
                                     val kind=when(librarySection) {"Tasks"->"task";"Notes"->"note";"Habits"->"habit";"Goals"->"goal";"Important Dates"->"important";else->"inbox"}
                                     val selected=filtered.filter { it.kind==kind }
-                                    EntryList(selected,{editing=it;addingKind=it.kind;showEditor=true},{e,done->
-                                        db.save(e.copy(done=done,due=if(e.kind=="habit" && done) today() else if(e.kind=="habit") "" else e.due))
+                                    if(kind=="habit") {
+                                        HabitScreen(selected,db,{editing=it;addingKind=it.kind;showEditor=true},{e->db.delete(e.id);refresh()},{refresh()})
+                                    } else EntryList(selected,{editing=it;addingKind=it.kind;showEditor=true},{e,done->
+                                        db.save(e.copy(done=done,due=e.due))
                                         if(e.kind=="task") {
                                             if(done) cancelReminder(context,e) else if(e.reminder) scheduleReminder(context,e)
                                             if(done && e.repeat!="Tidak") { val next=e.copy(id=0,done=false,due=nextDate(e.due,e.repeat));val nextId=db.save(next);if(next.reminder) scheduleReminder(context,next.copy(id=nextId)) }
@@ -247,11 +518,18 @@ private fun KeepLifeRoot(db: KeepDb) {
                         ListItem(headlineContent={Text("Tema gelap")},supportingContent={Text("Gunakan tampilan gelap")},trailingContent={Switch(checked=dark,onCheckedChange={dark=it})})
                         HorizontalDivider()
                         Text("Data & cadangan",fontWeight=FontWeight.SemiBold)
-                        OutlinedButton(onClick={export.launch("KeepLife-backup.json")},modifier=Modifier.fillMaxWidth()) { Icon(Icons.Outlined.FileDownload,null);Spacer(Modifier.width(8.dp));Text("Backup data") }
-                        OutlinedButton(onClick={import.launch(arrayOf("application/json","text/*"))},modifier=Modifier.fillMaxWidth()) { Icon(Icons.Outlined.FileUpload,null);Spacer(Modifier.width(8.dp));Text("Restore data") }
+                        OutlinedButton(onClick={export.launch("KeepLife-backup.zip")},modifier=Modifier.fillMaxWidth()) { Icon(Icons.Outlined.FileDownload,null);Spacer(Modifier.width(8.dp));Text("Backup data + media (ZIP)") }
+                        OutlinedButton(onClick={import.launch(arrayOf("application/zip","application/json","text/*"))},modifier=Modifier.fillMaxWidth()) { Icon(Icons.Outlined.FileUpload,null);Spacer(Modifier.width(8.dp));Text("Restore data + media (ZIP)") }
                         HorizontalDivider()
                         Text("Notifikasi dan alarm",fontWeight=FontWeight.SemiBold)
-                        Text("Pengingat tugas memakai notifikasi Android. Pastikan izin notifikasi dan alarm diizinkan melalui pengaturan perangkat.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Pilih suara untuk semua pengingat KeepLife.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        OutlinedButton(onClick={
+                            val current=context.getSharedPreferences("keeplife_settings",Context.MODE_PRIVATE).getString("notification_sound","")
+                            val intent=Intent(RingtoneManager.ACTION_RINGTONE_PICKER).putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE,RingtoneManager.TYPE_NOTIFICATION).putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE,"Pilih suara pengingat").putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT,true).putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT,true)
+                            if(!current.isNullOrBlank() && current!="silent") intent.putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI,Uri.parse(current))
+                            soundPicker.launch(intent)
+                        },modifier=Modifier.fillMaxWidth()) { Icon(Icons.Outlined.NotificationsActive,null);Spacer(Modifier.width(8.dp));Text("Pilih suara notifikasi") }
+                        Text("Pastikan izin notifikasi dan alarm diizinkan melalui pengaturan perangkat.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                         HorizontalDivider()
                         Text("KeepLife · versi 0.1.0",fontWeight=FontWeight.SemiBold)
                         Text("Produktivitas pribadi, tersimpan secara lokal.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
@@ -260,14 +538,38 @@ private fun KeepLifeRoot(db: KeepDb) {
             }
         }
         if(showEditor) EntryEditor(editing,addingKind,{showEditor=false;editing=null},{e->
-            val id=db.save(e);val saved=e.copy(id=id)
-            if(saved.reminder) {
-                if(Build.VERSION.SDK_INT>=33 && ContextCompat.checkSelfPermission(context,Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED) requestNotification.launch(Manifest.permission.POST_NOTIFICATIONS)
-                if(Build.VERSION.SDK_INT>=31 && !context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()) context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,Uri.parse("package:${context.packageName}")))
-                scheduleReminder(context,saved)
-            } else cancelReminder(context,saved)
-            refresh();showEditor=false;editing=null
+            val duplicate=entries.any { it.id!=e.id && it.kind==e.kind && it.title.trim().equals(e.title.trim(),true) && it.due==e.due }
+            if(duplicate) {
+                info="Data serupa sudah ada. Gunakan judul atau tanggal yang berbeda."
+            } else try {
+                val id=db.save(e);val saved=e.copy(id=id)
+                if(saved.reminder) {
+                    if(Build.VERSION.SDK_INT>=33 && ContextCompat.checkSelfPermission(context,Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED) requestNotification.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    if(Build.VERSION.SDK_INT>=31 && !context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()) context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,Uri.parse("package:${context.packageName}")))
+                    scheduleReminder(context,saved)
+                } else cancelReminder(context,saved)
+                refresh();showEditor=false;editing=null
+            } catch(e:Exception) {
+                info="Gagal menyimpan data: ${e.message ?: "Kesalahan database"}"
+            }
         })
+        pendingDelete?.let { target ->
+            AlertDialog(
+                onDismissRequest={pendingDelete=null},
+                title={Text("Hapus data?")},
+                text={Text("Data \"${target.title}\" akan dihapus. Tindakan ini tidak dapat dibatalkan.")},
+                confirmButton={TextButton(onClick={
+                    try {
+                        cancelReminder(context,target)
+                        if(target.kind=="voice" || target.kind=="photo") File(target.body).delete()
+                        db.delete(target.id)
+                        refresh()
+                    } catch(e:Exception) { info="Gagal menghapus data: ${e.message}" }
+                    pendingDelete=null
+                }) { Text("Hapus",color=MaterialTheme.colorScheme.error) }},
+                dismissButton={TextButton(onClick={pendingDelete=null}) { Text("Batal") }}
+            )
+        }
         if(info.isNotBlank()) AlertDialog(onDismissRequest={info=""},confirmButton={TextButton(onClick={info=""}){Text("OK")}},text={Text(info)})
     }
 }
@@ -332,25 +634,255 @@ private fun EntryList(entries: List<Entry>, onEdit:(Entry)->Unit, onToggle:(Entr
     }
 }
 
+private fun habitStreakStats(dates:Set<String>,frequency:String,weeklyTarget:Int):Pair<Int,Int> {
+    fun periodStart(date:String):Calendar {
+        val parsed=SimpleDateFormat("yyyy-MM-dd",Locale.US).parse(date) ?: Date()
+        return Calendar.getInstance().apply {
+            time=parsed
+            set(Calendar.HOUR_OF_DAY,0);set(Calendar.MINUTE,0);set(Calendar.SECOND,0);set(Calendar.MILLISECOND,0)
+            when(frequency) {
+                "Mingguan" -> set(Calendar.DAY_OF_WEEK,firstDayOfWeek)
+                "Bulanan" -> set(Calendar.DAY_OF_MONTH,1)
+            }
+        }
+    }
+    val counts=dates.groupingBy { SimpleDateFormat("yyyy-MM-dd",Locale.US).format(periodStart(it).time) }.eachCount()
+    val successful=counts.filter { (_,count) -> count >= if(frequency=="Mingguan") weeklyTarget.coerceIn(1,7) else 1 }.keys
+    fun shift(date:String,amount:Int):String {
+        val c=periodStart(date)
+        when(frequency) { "Mingguan"->c.add(Calendar.WEEK_OF_YEAR,amount); "Bulanan"->c.add(Calendar.MONTH,amount); else->c.add(Calendar.DAY_OF_YEAR,amount) }
+        return SimpleDateFormat("yyyy-MM-dd",Locale.US).format(c.time)
+    }
+    var current=0
+    var cursor=SimpleDateFormat("yyyy-MM-dd",Locale.US).format(periodStart(today()).time)
+    if(cursor !in successful) cursor=shift(cursor,-1)
+    while(cursor in successful && current<3650) { current++;cursor=shift(cursor,-1) }
+    var best=0
+    successful.forEach { start ->
+        var run=1
+        var next=shift(start,1)
+        while(next in successful && run<3650) { run++;next=shift(next,1) }
+        if(run>best) best=run
+    }
+    return current to best
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CalendarMonthView(
+    entries:List<Entry>,
+    selectedDate:String,
+    onDateSelected:(String)->Unit,
+    onEdit:(Entry)->Unit,
+    onToggle:(Entry,Boolean)->Unit,
+    onDelete:(Entry)->Unit
+) {
+    val context=androidx.compose.ui.platform.LocalContext.current
+    var mode by remember { mutableStateOf("Bulan") }
+    var category by remember { mutableStateOf("Semua") }
+    val parser=remember { SimpleDateFormat("yyyy-MM-dd",Locale.US).apply { isLenient=false } }
+    val selected=remember(selectedDate) { runCatching { parser.parse(selectedDate) }.getOrNull() ?: Date() }
+    val month=Calendar.getInstance().apply { time=selected;set(Calendar.DAY_OF_MONTH,1) }
+    val year=month.get(Calendar.YEAR)
+    val monthIndex=month.get(Calendar.MONTH)
+    val monthTitle=SimpleDateFormat("MMMM yyyy",Locale("id","ID")).format(month.time)
+    val daysInMonth=month.getActualMaximum(Calendar.DAY_OF_MONTH)
+    val offset=(month.get(Calendar.DAY_OF_WEEK)-month.firstDayOfWeek+7)%7
+    val cells=(0 until offset).map { 0 }+(1..daysInMonth).toList()
+    val filteredEntries=entries.filter { category=="Semua" || it.kind==when(category){"Tasks"->"task";"Goals"->"goal";else->"important"} }
+    val dayEvents=filteredEntries.filter { it.due==selectedDate }
+    val weekEvents=filteredEntries.filter { it.due.isNotBlank() && weekContains(it.due,selectedDate) }
+    Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween,modifier=Modifier.fillMaxWidth()) {
+            Text("Kalender agenda",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+            TextButton(onClick={
+                val c=Calendar.getInstance().apply { time=selected }
+                DatePickerDialog(context,{_,y,m,d->onDateSelected(String.format(Locale.US,"%04d-%02d-%02d",y,m+1,d))},year,monthIndex,selected.let { Calendar.getInstance().apply { time=it }.get(Calendar.DAY_OF_MONTH) }).show()
+            }) { Icon(Icons.Outlined.CalendarMonth,null);Text("Pilih tanggal") }
+        }
+        Row(horizontalArrangement=Arrangement.spacedBy(6.dp),modifier=Modifier.fillMaxWidth()) {
+            listOf("Hari","Minggu","Bulan").forEach { item -> FilterChip(selected=mode==item,onClick={mode=item},label={Text(item)}) }
+        }
+        if(mode=="Bulan") {
+            Row(verticalAlignment=Alignment.CenterVertically,modifier=Modifier.fillMaxWidth()) {
+                IconButton(onClick={val c=Calendar.getInstance().apply{time=selected;set(Calendar.DAY_OF_MONTH,1);add(Calendar.MONTH,-1)};onDateSelected(parser.format(c.time))}) { Icon(Icons.Outlined.ChevronLeft,"Bulan sebelumnya") }
+                Text(monthTitle.replaceFirstChar { it.uppercase() },Modifier.weight(1f),fontWeight=FontWeight.SemiBold)
+                IconButton(onClick={val c=Calendar.getInstance().apply{time=selected;set(Calendar.DAY_OF_MONTH,1);add(Calendar.MONTH,1)};onDateSelected(parser.format(c.time))}) { Icon(Icons.Outlined.ChevronRight,"Bulan berikutnya") }
+            }
+            Row(Modifier.fillMaxWidth()) {
+                listOf("Min","Sen","Sel","Rab","Kam","Jum","Sab").forEach { Text(it,Modifier.weight(1f),style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+            cells.chunked(7).forEach { week ->
+                Row(Modifier.fillMaxWidth()) {
+                    week.forEach { day ->
+                        if(day==0) Spacer(Modifier.weight(1f).height(48.dp))
+                        else {
+                            val date=String.format(Locale.US,"%04d-%02d-%02d",year,monthIndex+1,day)
+                            val hasEvents=filteredEntries.any { it.due==date }
+                            val isSelected=date==selectedDate
+                            Column(Modifier.weight(1f).height(48.dp).padding(2.dp).clip(RoundedCornerShape(8.dp)).background(if(isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface).clickable { onDateSelected(date) },horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
+                                Text(day.toString(),color=if(isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,style=MaterialTheme.typography.bodyMedium)
+                                if(hasEvents) Box(Modifier.size(5.dp).clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.primary))
+                            }
+                        }
+                    }
+                    repeat(7-week.size) { Spacer(Modifier.weight(1f).height(48.dp)) }
+                }
+            }
+        } else {
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                Text(if(mode=="Hari") "Agenda harian" else "Agenda mingguan",Modifier.weight(1f),fontWeight=FontWeight.SemiBold)
+                TextButton(onClick={val c=Calendar.getInstance().apply{time=selected;add(Calendar.DAY_OF_YEAR,if(mode=="Hari") -1 else -7)};onDateSelected(parser.format(c.time))}) { Icon(Icons.Outlined.ChevronLeft,null) }
+                TextButton(onClick={val c=Calendar.getInstance().apply{time=selected;add(Calendar.DAY_OF_YEAR,if(mode=="Hari") 1 else 7)};onDateSelected(parser.format(c.time))}) { Icon(Icons.Outlined.ChevronRight,null) }
+            }
+        }
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            listOf("Semua","Tasks","Goals","Important").forEach { item -> FilterChip(selected=category==item,onClick={category=item},label={Text(item)}) }
+        }
+        Text(if(mode=="Bulan") "Agenda · $selectedDate" else if(mode=="Hari") "Agenda · $selectedDate" else "Agenda minggu terpilih",style=MaterialTheme.typography.titleMedium)
+        val visible=if(mode=="Minggu") weekEvents else dayEvents
+        if(visible.isEmpty()) Text("Tidak ada agenda pada periode ini.",color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(vertical=12.dp))
+        else EntryList(visible,{onEdit(it)},onToggle,{onDelete(it)})
+    }
+}
+
+@Composable
+private fun HabitScreen(habits:List<Entry>,db:KeepDb,onEdit:(Entry)->Unit,onDelete:(Entry)->Unit,onChanged:()->Unit) {
+    var refreshKey by remember { mutableIntStateOf(0) }
+    val allLogs=remember(habits,refreshKey) { habits.associate { it.id to db.habitDates(it.id).toSet() } }
+    val todayDate=today()
+    if(habits.isEmpty()) Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) { Text("Belum ada habit. Tekan + untuk membuat kebiasaan.") }
+    else LazyColumn(contentPadding=PaddingValues(12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+        items(habits,key={it.id}) { habit ->
+            val dates=allLogs[habit.id].orEmpty()
+            val doneToday=todayDate in dates
+            val recent=(0..29).map { offset -> Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR,-offset) }.let { SimpleDateFormat("yyyy-MM-dd",Locale.US).format(it.time) } }
+            val completedRecent=recent.count { it in dates }
+            val weeklyDone=dates.count { weekContains(it,todayDate) }
+            val streakStats=habitStreakStats(dates,habit.repeat,habit.priority)
+            val streak=streakStats.first
+            val bestStreak=streakStats.second
+            val expected=when(habit.repeat) { "Mingguan"->(habit.priority.coerceIn(1,7)*4); "Bulanan"->1; else->30 }
+            val successRate=(completedRecent.toFloat()/expected.coerceAtLeast(1)).coerceIn(0f,1f)
+            val initialMonth=Calendar.getInstance()
+            var displayedYear by remember(habit.id) { mutableIntStateOf(initialMonth.get(Calendar.YEAR)) }
+            var displayedMonth by remember(habit.id) { mutableIntStateOf(initialMonth.get(Calendar.MONTH)) }
+            val monthStart=Calendar.getInstance().apply { set(displayedYear,displayedMonth,1); set(Calendar.HOUR_OF_DAY,0);set(Calendar.MINUTE,0);set(Calendar.SECOND,0);set(Calendar.MILLISECOND,0) }
+            val daysInMonth=monthStart.getActualMaximum(Calendar.DAY_OF_MONTH)
+            val mondayOffset=(monthStart.get(Calendar.DAY_OF_WEEK)+5)%7
+            val monthCells:List<String?> = List(mondayOffset) { null } + (1..daysInMonth).map { day -> String.format(Locale.US,"%04d-%02d-%02d",displayedYear,displayedMonth+1,day) }
+            val monthLabel=SimpleDateFormat("MMMM yyyy",Locale("id","ID")).format(monthStart.time)
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(habit.title,fontWeight=FontWeight.SemiBold)
+                            Text("${habit.repeat} · ${dates.size} kali selesai",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Checkbox(checked=doneToday,onCheckedChange={ checked -> db.setHabitDone(habit.id,todayDate,checked);refreshKey++;onChanged() })
+                        IconButton(onClick={onEdit(habit)}) { Icon(Icons.Outlined.Edit,"Edit habit") }
+                        IconButton(onClick={onDelete(habit)}) { Icon(Icons.Outlined.DeleteOutline,"Hapus habit") }
+                    }
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+                        Text("Streak: $streak periode",style=MaterialTheme.typography.bodySmall)
+                        Text("Terbaik: $bestStreak periode",style=MaterialTheme.typography.bodySmall)
+                        Text("30 hari: ${String.format(Locale.US,"%.0f%%",successRate*100)}",style=MaterialTheme.typography.bodySmall)
+                    }
+                    LinearProgressIndicator(progress=successRate,modifier=Modifier.fillMaxWidth())
+                    if(habit.repeat=="Mingguan") Text("Target minggu ini: $weeklyDone/${habit.priority.coerceIn(1,7)} hari")
+                    Text("Grafik aktivitas 7 hari",style=MaterialTheme.typography.labelMedium)
+                    Row(Modifier.fillMaxWidth().height(76.dp),horizontalArrangement=Arrangement.spacedBy(5.dp),verticalAlignment=Alignment.Bottom) {
+                        recent.take(7).asReversed().forEach { date ->
+                            val marked=date in dates
+                            Column(Modifier.weight(1f).fillMaxHeight(),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Bottom) {
+                                Surface(modifier=Modifier.fillMaxWidth(0.58f).height(if(marked) 48.dp else 7.dp),shape=RoundedCornerShape(topStart=4.dp,topEnd=4.dp),color=if(marked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant) {}
+                                Text(date.substring(8,10),style=MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                    HorizontalDivider()
+                    Text("Kalender riwayat",style=MaterialTheme.typography.titleSmall,fontWeight=FontWeight.SemiBold)
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                        IconButton(onClick={
+                            val c=Calendar.getInstance().apply { set(displayedYear,displayedMonth,1);add(Calendar.MONTH,-1) }
+                            displayedYear=c.get(Calendar.YEAR);displayedMonth=c.get(Calendar.MONTH)
+                        }) { Icon(Icons.Outlined.ChevronLeft,"Bulan sebelumnya") }
+                        Text(monthLabel,Modifier.weight(1f),fontWeight=FontWeight.Medium)
+                        IconButton(onClick={
+                            val c=Calendar.getInstance().apply { set(displayedYear,displayedMonth,1);add(Calendar.MONTH,1) }
+                            displayedYear=c.get(Calendar.YEAR);displayedMonth=c.get(Calendar.MONTH)
+                        }) { Icon(Icons.Outlined.ChevronRight,"Bulan berikutnya") }
+                    }
+                    Row(Modifier.fillMaxWidth()) {
+                        listOf("Sen","Sel","Rab","Kam","Jum","Sab","Min").forEach { day -> Box(Modifier.weight(1f),contentAlignment=Alignment.Center) { Text(day,style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant) } }
+                    }
+                    monthCells.chunked(7).forEach { week ->
+                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(2.dp)) {
+                            week.forEach { date ->
+                                if(date==null) Spacer(Modifier.weight(1f).height(38.dp))
+                                else {
+                                    val day=date.substring(8,10).toInt()
+                                    val marked=date in dates
+                                    Surface(
+                                        modifier=Modifier.weight(1f).height(38.dp).padding(1.dp).clip(RoundedCornerShape(8.dp)).clickable {
+                                            db.setHabitDone(habit.id,date,!marked);refreshKey++;onChanged()
+                                        },
+                                        shape=RoundedCornerShape(8.dp),
+                                        color=if(marked) MaterialTheme.colorScheme.primary else if(date==todayDate) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant
+                                    ) {
+                                        Box(contentAlignment=Alignment.Center) {
+                                            Text(day.toString(),style=MaterialTheme.typography.bodySmall,color=if(marked) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface)
+                                        }
+                                    }
+                                }
+                            }
+                            repeat(7-week.size) { Spacer(Modifier.weight(1f).height(38.dp)) }
+                        }
+                    }
+                    Text("Ketuk tanggal untuk menambah atau menghapus catatan penyelesaian.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Riwayat tercatat",style=MaterialTheme.typography.labelMedium)
+                    if(dates.isEmpty()) Text("Belum ada riwayat.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    else dates.sortedDescending().take(12).forEach { date ->
+                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                            Text(date,Modifier.weight(1f),style=MaterialTheme.typography.bodySmall)
+                            TextButton(onClick={db.setHabitDone(habit.id,date,false);refreshKey++;onChanged()}) { Text("Hapus") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun EntryEditor(existing: Entry?, kind: String, onCancel:()->Unit, onSave:(Entry)->Unit) {
+    val context= androidx.compose.ui.platform.LocalContext.current
     val type=existing?.kind ?: kind
     var title by remember(existing) { mutableStateOf(existing?.title ?: "") }
     var body by remember(existing) { mutableStateOf(existing?.body ?: "") }
-    var due by remember(existing) { mutableStateOf(existing?.due ?: if(kind=="task" || kind=="important") today() else "") }
+    var due by remember(existing) { mutableStateOf(existing?.due ?: if(kind=="task" || kind=="important" || kind=="goal") today() else "") }
     var priority by remember(existing) { mutableIntStateOf(existing?.priority ?: 2) }
-    var repeat by remember(existing) { mutableStateOf(existing?.repeat ?: "Tidak") }
+    var repeat by remember(existing) { mutableStateOf(existing?.repeat ?: if(kind=="habit") "Harian" else "Tidak") }
     var done by remember(existing) { mutableStateOf(existing?.done ?: false) }
     var reminder by remember(existing) { mutableStateOf(existing?.reminder ?: false) }
     var reminderTime by remember(existing) { mutableStateOf(existing?.reminderTime ?: "09:00") }
-    val label=when(existing?.kind ?: kind) {"task"->"Tugas";"note"->"Catatan";"habit"->"Kebiasaan";"goal"->"Target";"important"->"Tanggal penting";"journal"->"Daily Journal";else->"Brain dump"}
+    var validation by remember(existing) { mutableStateOf("") }
+    val label=when(type) {"task"->"Tugas";"note"->"Catatan";"habit"->"Kebiasaan";"goal"->"Target";"important"->"Tanggal penting";"journal"->"Daily Journal";"voice"->"Voice Memo";"photo"->"Photo Memo";else->"Brain dump"}
+    val dateRequired=type=="task" || type=="important" || type=="goal" || type=="journal"
     AlertDialog(onDismissRequest=onCancel,title={Text(if(existing==null) "Tambah $label" else "Edit $label")},text={
         Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(title,{title=it},label={Text("Judul")},singleLine=true)
+            OutlinedTextField(title,{title=it;validation=""},label={Text("Judul")},singleLine=true)
             OutlinedTextField(body,{body=it},label={Text(if(type=="note") "Isi catatan / checklist" else "Deskripsi (opsional)")},minLines=2)
             if(type=="note") TextButton(onClick={body=if(body.isBlank()) "[ ] " else body.trimEnd()+"\n[ ] "}) { Text("Tambah item checklist") }
-            if(type=="task" || type=="important" || type=="goal" || type=="journal") OutlinedTextField(due,{due=it},label={Text("Tanggal (YYYY-MM-DD)")},singleLine=true)
+            if(dateRequired) {
+                OutlinedTextField(due,{due=it;validation=""},label={Text("Tanggal (YYYY-MM-DD)")},singleLine=true)
+                TextButton(onClick={
+                    val c=Calendar.getInstance()
+                    try { val parts=due.split("-"); if(parts.size==3) { c.set(parts[0].toInt(),parts[1].toInt()-1,parts[2].toInt()) } } catch(_:Exception) {}
+                    DatePickerDialog(context,{_,y,m,d->due=String.format(Locale.US,"%04d-%02d-%02d",y,m+1,d);validation=""},c.get(Calendar.YEAR),c.get(Calendar.MONTH),c.get(Calendar.DAY_OF_MONTH)).show()
+                }) { Text("Pilih tanggal") }
+            }
             if(type=="task") {
                 Text("Prioritas")
                 Row { (1..3).forEach { p->FilterChip(selected=priority==p,onClick={priority=p},label={Text(when(p){1->"Rendah";2->"Normal";else->"Tinggi"})},modifier=Modifier.padding(end=4.dp)) } }
@@ -361,14 +893,61 @@ private fun EntryEditor(existing: Entry?, kind: String, onCancel:()->Unit, onSav
                         listOf("Tidak","Harian","Mingguan","Bulanan").forEach { r->DropdownMenuItem(text={Text(r)},onClick={repeat=r;expanded=false}) }
                     }
                 }
-                Row(verticalAlignment=Alignment.CenterVertically) { Checkbox(reminder,{reminder=it});Text("Aktifkan pengingat") }
-                if(reminder) OutlinedTextField(reminderTime,{reminderTime=it},label={Text("Jam alarm (HH:mm)")},singleLine=true)
             }
-            if(type=="habit") Row(verticalAlignment=Alignment.CenterVertically) { Checkbox(done,{done=it});Text("Tandai selesai hari ini") }
+            if(type=="task" || type=="goal" || type=="important") {
+                Row(verticalAlignment=Alignment.CenterVertically) { Checkbox(reminder,{reminder=it});Text("Aktifkan pengingat") }
+                if(reminder) {
+                    OutlinedTextField(reminderTime,{reminderTime=it},label={Text("Jam alarm (HH:mm)")},singleLine=true)
+                    TextButton(onClick={
+                        val p=reminderTime.split(":"); val h=p.getOrNull(0)?.toIntOrNull() ?: 9; val m=p.getOrNull(1)?.toIntOrNull() ?: 0
+                        TimePickerDialog(context,{_,hour,minute->reminderTime=String.format(Locale.US,"%02d:%02d",hour,minute);validation=""},h,m,true).show()
+                    }) { Text("Pilih jam") }
+                }
+            }
+            if(type=="habit") {
+                var habitExpanded by remember { mutableStateOf(false) }
+                ExposedDropdownMenuBox(expanded=habitExpanded,onExpandedChange={habitExpanded=!habitExpanded}) {
+                    OutlinedTextField(repeat,{repeat=it},readOnly=true,label={Text("Frekuensi habit")},modifier=Modifier.menuAnchor().fillMaxWidth())
+                    ExposedDropdownMenu(expanded=habitExpanded,onDismissRequest={habitExpanded=false}) {
+                        listOf("Harian","Mingguan","Bulanan").forEach { value -> DropdownMenuItem(text={Text(value)},onClick={repeat=value;habitExpanded=false}) }
+                    }
+                }
+                if(repeat=="Mingguan") {
+                    Text("Target mingguan: $priority hari")
+                    Slider(value=priority.coerceIn(1,7).toFloat(),onValueChange={priority=it.toInt().coerceIn(1,7)},valueRange=1f..7f,steps=5)
+                }
+                Row(verticalAlignment=Alignment.CenterVertically) {
+                    Checkbox(checked=reminder,onCheckedChange={ reminder=it; if(it && due.isBlank()) due=today() })
+                    Text("Aktifkan pengingat habit")
+                }
+                if(reminder) {
+                    OutlinedTextField(due,{due=it;validation=""},label={Text("Mulai tanggal (YYYY-MM-DD)")},singleLine=true)
+                    TextButton(onClick={
+                        val c=Calendar.getInstance()
+                        try { val parts=due.split("-"); if(parts.size==3) c.set(parts[0].toInt(),parts[1].toInt()-1,parts[2].toInt()) } catch(_:Exception) {}
+                        DatePickerDialog(context,{_,y,m,d->due=String.format(Locale.US,"%04d-%02d-%02d",y,m+1,d);validation=""},c.get(Calendar.YEAR),c.get(Calendar.MONTH),c.get(Calendar.DAY_OF_MONTH)).show()
+                    }) { Text("Pilih tanggal mulai") }
+                    OutlinedTextField(reminderTime,{reminderTime=it;validation=""},label={Text("Jam alarm (HH:mm)")},singleLine=true)
+                    TextButton(onClick={
+                        val p=reminderTime.split(":"); val h=p.getOrNull(0)?.toIntOrNull() ?: 9; val m=p.getOrNull(1)?.toIntOrNull() ?: 0
+                        TimePickerDialog(context,{_,hour,minute->reminderTime=String.format(Locale.US,"%02d:%02d",hour,minute);validation=""},h,m,true).show()
+                    }) { Text("Pilih jam") }
+                    Text("Pengingat mengikuti frekuensi habit: $repeat.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            if(validation.isNotBlank()) Text(validation,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
         }
-    },confirmButton={TextButton(enabled=title.isNotBlank(),onClick={onSave(Entry(existing?.id ?: 0,type,title.trim(),body.trim(),due.trim(),priority,done,repeat,reminder,reminderTime))}){Text("Simpan")}},dismissButton={TextButton(onClick=onCancel){Text("Batal")}})
+    },confirmButton={TextButton(enabled=title.isNotBlank(),onClick={
+        val dateValid=try { val f=SimpleDateFormat("yyyy-MM-dd",Locale.US).apply { isLenient=false }; f.parse(due)?.let { f.format(it)==due }==true } catch(_:Exception){false}
+        val timeValid=try { val p=reminderTime.split(":"); p.size==2 && p[0].toInt() in 0..23 && p[1].toInt() in 0..59 } catch(_:Exception){false}
+        when {
+            title.isBlank()->validation="Judul wajib diisi"
+            dateRequired && !dateValid->validation="Tanggal tidak valid. Gunakan YYYY-MM-DD."
+            reminder && (!dateValid || !timeValid)->validation="Tanggal atau jam pengingat tidak valid"
+            else->onSave(Entry(existing?.id ?: 0,type,title.trim(),body.trim(),due.trim(),priority,done,if(type=="habit" && repeat=="Tidak") "Harian" else repeat,reminder,reminderTime))
+        }
+    }){Text("Simpan")}},dismissButton={TextButton(onClick=onCancel){Text("Batal")}})
 }
-
 private fun nextDate(date:String, repeat:String):String {
     return try {
         val f=SimpleDateFormat("yyyy-MM-dd",Locale.US); val d=f.parse(date) ?: Date()
