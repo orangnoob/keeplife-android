@@ -136,7 +136,7 @@ class ReminderReceiver : BroadcastReceiver() {
     }
 }
 
-private val tabs = listOf("Home","Tasks","Calendar","Notes","Habits","Journal")
+private val tabs = listOf("Home","Library","Settings")
 private val kinds = listOf("task","note","habit","goal","important","inbox")
 private fun today(): String = SimpleDateFormat("yyyy-MM-dd",Locale.US).format(Date())
 private fun cancelReminder(context: Context, entry: Entry) {
@@ -178,7 +178,7 @@ private fun KeepLifeRoot(db: KeepDb) {
     val refresh={ entries=db.all() }
     val requestNotification=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val export=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        if(uri!=null) try { context.contentResolver.openOutputStream(uri)?.use { it.write(db.exportJson().toByteArray()) }; info="Backup berhasil disimpan" } catch(e:Exception){info="Gagal backup: \${e.message}"}
+        if(uri!=null) try { context.contentResolver.openOutputStream(uri)?.use { it.write(db.exportJson().toByteArray()) }; info="Backup berhasil disimpan" } catch(e:Exception){info="Gagal backup: ${e.message}"}
     }
     val import=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if(uri!=null) try { val raw=context.contentResolver.openInputStream(uri)?.bufferedReader()?.use{it.readText()} ?: ""; db.importJson(raw); refresh(); info="Restore berhasil" } catch(e:Exception){info="File backup tidak valid: \${e.message}"}
@@ -209,11 +209,6 @@ private fun KeepLifeRoot(db: KeepDb) {
                 when(tab) {
                     0 -> {
                         HomeScreen(entries,onOpen={tab=1;librarySection="Tasks"},onEdit={editing=it;addingKind=it.kind;showEditor=true},onDelete={cancelReminder(context,it);db.delete(it.id);refresh()})
-                        Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                            AssistChip(onClick={tab=1;librarySection="Goals"},label={Text("Target")},leadingIcon={Icon(Icons.Outlined.Flag,null)})
-                            AssistChip(onClick={tab=1;librarySection="Important Dates"},label={Text("Tanggal penting")},leadingIcon={Icon(Icons.Outlined.Event,null)})
-                            AssistChip(onClick={tab=1;librarySection="Brain Dump"},label={Text("Brain dump")},leadingIcon={Icon(Icons.Outlined.Lightbulb,null)})
-                        }
                     }
                     1 -> {
                         val sections=listOf("Tasks","Calendar","Notes","Habits","Journal","Goals","Important Dates","Brain Dump")
@@ -268,7 +263,7 @@ private fun KeepLifeRoot(db: KeepDb) {
             val id=db.save(e);val saved=e.copy(id=id)
             if(saved.reminder) {
                 if(Build.VERSION.SDK_INT>=33 && ContextCompat.checkSelfPermission(context,Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED) requestNotification.launch(Manifest.permission.POST_NOTIFICATIONS)
-                if(Build.VERSION.SDK_INT>=31 && !context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()) context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,Uri.parse("package:\${context.packageName}")))
+                if(Build.VERSION.SDK_INT>=31 && !context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()) context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,Uri.parse("package:${context.packageName}")))
                 scheduleReminder(context,saved)
             } else cancelReminder(context,saved)
             refresh();showEditor=false;editing=null
