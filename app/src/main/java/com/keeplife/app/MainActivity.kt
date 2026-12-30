@@ -487,6 +487,39 @@ private fun EntryList(entries: List<Entry>, onEdit:(Entry)->Unit, onToggle:(Entr
     }
 }
 
+private fun habitStreakStats(dates:Set<String>,frequency:String,weeklyTarget:Int):Pair<Int,Int> {
+    fun periodStart(date:String):Calendar {
+        val parsed=SimpleDateFormat("yyyy-MM-dd",Locale.US).parse(date) ?: Date()
+        return Calendar.getInstance().apply {
+            time=parsed
+            set(Calendar.HOUR_OF_DAY,0);set(Calendar.MINUTE,0);set(Calendar.SECOND,0);set(Calendar.MILLISECOND,0)
+            when(frequency) {
+                "Mingguan" -> set(Calendar.DAY_OF_WEEK,firstDayOfWeek)
+                "Bulanan" -> set(Calendar.DAY_OF_MONTH,1)
+            }
+        }
+    }
+    val counts=dates.groupingBy { SimpleDateFormat("yyyy-MM-dd",Locale.US).format(periodStart(it).time) }.eachCount()
+    val successful=counts.filter { (_,count) -> count >= if(frequency=="Mingguan") weeklyTarget.coerceIn(1,7) else 1 }.keys
+    fun shift(date:String,amount:Int):String {
+        val c=periodStart(date)
+        when(frequency) { "Mingguan"->c.add(Calendar.WEEK_OF_YEAR,amount); "Bulanan"->c.add(Calendar.MONTH,amount); else->c.add(Calendar.DAY_OF_YEAR,amount) }
+        return SimpleDateFormat("yyyy-MM-dd",Locale.US).format(c.time)
+    }
+    var current=0
+    var cursor=SimpleDateFormat("yyyy-MM-dd",Locale.US).format(periodStart(today()).time)
+    if(cursor !in successful) cursor=shift(cursor,-1)
+    while(cursor in successful && current<3650) { current++;cursor=shift(cursor,-1) }
+    var best=0
+    successful.forEach { start ->
+        var run=1
+        var next=shift(start,1)
+        while(next in successful && run<3650) { run++;next=shift(next,1) }
+        if(run>best) best=run
+    }
+    return current to best
+}
+
 @Composable
 private fun HabitScreen(habits:List<Entry>,db:KeepDb,onEdit:(Entry)->Unit,onDelete:(Entry)->Unit,onChanged:()->Unit) {
     var refreshKey by remember { mutableIntStateOf(0) }
@@ -500,25 +533,11 @@ private fun HabitScreen(habits:List<Entry>,db:KeepDb,onEdit:(Entry)->Unit,onDele
             val recent=(0..29).map { offset -> Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR,-offset) }.let { SimpleDateFormat("yyyy-MM-dd",Locale.US).format(it.time) } }
             val completedRecent=recent.count { it in dates }
             val weeklyDone=dates.count { weekContains(it,todayDate) }
-            val streak=run {
-                var count=0
-                val cursor=Calendar.getInstance()
-                if(!doneToday) cursor.add(Calendar.DAY_OF_YEAR,-1)
-                while(SimpleDateFormat("yyyy-MM-dd",Locale.US).format(cursor.time) in dates && count<3650) { count++;cursor.add(Calendar.DAY_OF_YEAR,-1) }
-                count
-            }
-            val bestStreak=run {
-                var best=0;var current=0;var previous:Date?=null
-                dates.sorted().forEach { date ->
-                    val parser=SimpleDateFormat("yyyy-MM-dd",Locale.US).apply { timeZone=TimeZone.getTimeZone("UTC") }
-                    val currentDate=parser.parse(date)!!
-                    val prior=previous
-                    if(prior!=null && (currentDate.time-prior.time)/86400000L==1L) current++ else current=1
-                    if(current>best) best=current
-                    previous=currentDate
-                }
-                best
-            }
+            val streakStats=habitStreakStats(dates,habit.repeat,habit.priority)
+            val streak=streakStats.first
+            val bestStreak=streakStats.second
+            val expected=when(habit.repeat) { "Mingguan"->(habit.priority.coerceIn(1,7)*4); "Bulanan"->1; else->30 }
+            val successRate=(completedRecent.toFloat()/expected.coerceAtLeast(1)).coerceIn(0f,1f)
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
                     Row(verticalAlignment=Alignment.CenterVertically) {
@@ -531,11 +550,11 @@ private fun HabitScreen(habits:List<Entry>,db:KeepDb,onEdit:(Entry)->Unit,onDele
                         IconButton(onClick={onDelete(habit)}) { Icon(Icons.Outlined.DeleteOutline,"Hapus habit") }
                     }
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-                        Text("Streak: $streak hari",style=MaterialTheme.typography.bodySmall)
-                        Text("Terbaik: $bestStreak hari",style=MaterialTheme.typography.bodySmall)
-                        Text("30 hari: $completedRecent/30",style=MaterialTheme.typography.bodySmall)
+                        Text("Streak: $streak periode",style=MaterialTheme.typography.bodySmall)
+                        Text("Terbaik: $bestStreak periode",style=MaterialTheme.typography.bodySmall)
+                        Text("30 hari: ${String.format(Locale.US,"%.0f%%",successRate*100)}",style=MaterialTheme.typography.bodySmall)
                     }
-                    LinearProgressIndicator(progress=completedRecent/30f,modifier=Modifier.fillMaxWidth())
+                    LinearProgressIndicator(progress=successRate,modifier=Modifier.fillMaxWidth())
                     if(habit.repeat=="Mingguan") Text("Target minggu ini: $weeklyDone/${habit.priority.coerceIn(1,7)} hari")
                     Text("Riwayat 30 hari",style=MaterialTheme.typography.labelMedium)
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(3.dp)) {
