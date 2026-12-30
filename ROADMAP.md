@@ -19,7 +19,8 @@ This roadmap tracks the work required for a stable Android release. Features are
 - [x] Initial visual month calendar, month navigation, date picker, agenda indicators, day/week views, and category filters (build/device QA pending)
 - [x] Validate imported entry kinds, titles, dates, reminder times, recurrence values, and habit-log dates before database replacement
 - [x] Add delete confirmation and remove deleted voice/photo memo files
-- [ ] Complete editor media-file validation, recurring-reminder edge cases, and full device QA; duplicate-entry prevention and database save error handling are implemented
+- [x] Validate existing voice/photo memo files before saving edits; preserve managed media paths instead of exposing them as editable description text
+- [ ] Complete recurring-reminder edge cases and full device QA; duplicate-entry prevention and database save error handling are implemented
 
 ### v0.5.0 — UI/UX Improvement
 - [x] First Home dashboard redesign: productivity summary, compact metrics, focus tasks, and Library shortcut
