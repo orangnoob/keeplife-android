@@ -12,7 +12,8 @@ This roadmap tracks the work required for a stable Android release. Features are
 - [ ] Verify ZIP restore validation, transactional safety, backup size/date display, and media integrity on device
 - [x] Initial reminder scheduling, recurrence, snooze/dismiss, reboot, and timezone rescheduling implementation (device/permission QA pending)
 - [x] Add user-selectable notification sound using Android ringtone picker and versioned notification channels
-- [ ] Add Habit-specific reminder scheduling and verify recurrence, snooze, notification permissions, and exact-alarm behavior on devices
+- [x] Add Habit-specific reminder controls with start date, alarm time, and daily/weekly/monthly recurrence wiring
+- [ ] Verify Habit reminder recurrence, completion interactions, snooze, notification permissions, and exact-alarm behavior on devices
 - [x] Habit completion history persisted in SQLite; backup/restore includes history; daily/weekly/monthly frequency options; streak, 30-day completion summary, and seven-day activity bar chart (period-based streak/statistics QA pending)
 - [x] Add navigable monthly habit history calendar with date toggle and history list (weekly/monthly target and timezone QA pending)
 - [x] Initial visual month calendar, month navigation, date picker, agenda indicators, day/week views, and category filters (build/device QA pending)
