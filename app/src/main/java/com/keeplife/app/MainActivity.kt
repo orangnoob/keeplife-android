@@ -513,26 +513,58 @@ private fun KeepLifeRoot(db: KeepDb) {
                             }
                         }
                     }
-                    else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                        Text("Preferensi aplikasi",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
-                        ListItem(headlineContent={Text("Tema gelap")},supportingContent={Text("Gunakan tampilan gelap")},trailingContent={Switch(checked=dark,onCheckedChange={enabled->dark=enabled;context.getSharedPreferences("keeplife_settings",Context.MODE_PRIVATE).edit().putBoolean("dark_theme",enabled).apply()})})
-                        HorizontalDivider()
-                        Text("Data & cadangan",fontWeight=FontWeight.SemiBold)
-                        OutlinedButton(onClick={export.launch("KeepLife-backup.zip")},modifier=Modifier.fillMaxWidth()) { Icon(Icons.Outlined.FileDownload,null);Spacer(Modifier.width(8.dp));Text("Backup data + media (ZIP)") }
-                        OutlinedButton(onClick={import.launch(arrayOf("application/zip","application/json","text/*"))},modifier=Modifier.fillMaxWidth()) { Icon(Icons.Outlined.FileUpload,null);Spacer(Modifier.width(8.dp));Text("Restore data + media (ZIP)") }
-                        HorizontalDivider()
-                        Text("Notifikasi dan alarm",fontWeight=FontWeight.SemiBold)
-                        Text("Pilih suara untuk semua pengingat KeepLife.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                        OutlinedButton(onClick={
-                            val current=context.getSharedPreferences("keeplife_settings",Context.MODE_PRIVATE).getString("notification_sound","")
-                            val intent=Intent(RingtoneManager.ACTION_RINGTONE_PICKER).putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE,RingtoneManager.TYPE_NOTIFICATION).putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE,"Pilih suara pengingat").putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT,true).putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT,true)
-                            if(!current.isNullOrBlank() && current!="silent") intent.putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI,Uri.parse(current))
-                            soundPicker.launch(intent)
-                        },modifier=Modifier.fillMaxWidth()) { Icon(Icons.Outlined.NotificationsActive,null);Spacer(Modifier.width(8.dp));Text("Pilih suara notifikasi") }
-                        Text("Pastikan izin notifikasi dan alarm diizinkan melalui pengaturan perangkat.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                        HorizontalDivider()
-                        Text("KeepLife · versi 0.2.0",fontWeight=FontWeight.SemiBold)
-                        Text("Produktivitas pribadi, tersimpan secara lokal.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    else -> Column(
+                        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal=16.dp,vertical=14.dp),
+                        verticalArrangement=Arrangement.spacedBy(14.dp)
+                    ) {
+                        Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                            Text("Pengaturan",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
+                            Text("Atur tampilan, data, dan pengingat aplikasi.",style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(20.dp)) {
+                            Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                                Text("Tampilan",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
+                                ListItem(
+                                    headlineContent={Text("Tema gelap")},
+                                    supportingContent={Text("Simpan pilihan tema untuk penggunaan berikutnya.")},
+                                    trailingContent={Switch(checked=dark,onCheckedChange={enabled->dark=enabled;context.getSharedPreferences("keeplife_settings",Context.MODE_PRIVATE).edit().putBoolean("dark_theme",enabled).apply()})}
+                                )
+                            }
+                        }
+                        Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(20.dp)) {
+                            Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(9.dp)) {
+                                Text("Data & cadangan",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
+                                Text("Simpan database beserta foto dan rekaman suara dalam satu file ZIP.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                Button(onClick={export.launch("KeepLife-backup.zip")},modifier=Modifier.fillMaxWidth()) {
+                                    Icon(Icons.Outlined.FileDownload,null);Spacer(Modifier.width(8.dp));Text("Buat backup")
+                                }
+                                OutlinedButton(onClick={import.launch(arrayOf("application/zip","application/json","text/*"))},modifier=Modifier.fillMaxWidth()) {
+                                    Icon(Icons.Outlined.FileUpload,null);Spacer(Modifier.width(8.dp));Text("Restore backup")
+                                }
+                            }
+                        }
+                        Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(20.dp)) {
+                            Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(9.dp)) {
+                                Text("Notifikasi & alarm",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
+                                Text("Pilih suara yang digunakan untuk pengingat KeepLife.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                OutlinedButton(onClick={
+                                    val current=context.getSharedPreferences("keeplife_settings",Context.MODE_PRIVATE).getString("notification_sound","")
+                                    val intent=Intent(RingtoneManager.ACTION_RINGTONE_PICKER).putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE,RingtoneManager.TYPE_NOTIFICATION).putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE,"Pilih suara pengingat").putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT,true).putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT,true)
+                                    if(!current.isNullOrBlank() && current!="silent") intent.putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI,Uri.parse(current))
+                                    soundPicker.launch(intent)
+                                },modifier=Modifier.fillMaxWidth()) {
+                                    Icon(Icons.Outlined.NotificationsActive,null);Spacer(Modifier.width(8.dp));Text("Pilih suara notifikasi")
+                                }
+                                Text("Izin notifikasi dan alarm dapat diatur melalui pengaturan perangkat.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(20.dp)) {
+                            Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                                Text("KeepLife",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
+                                Text("Versi 0.2.0",style=MaterialTheme.typography.bodyMedium)
+                                Text("Produktivitas pribadi dengan penyimpanan lokal.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
                     }
                 }
             }
