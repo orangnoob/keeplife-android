@@ -27,6 +27,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
@@ -165,6 +166,7 @@ private fun KeepLifeRoot(db: KeepDb) {
     val context= androidx.compose.ui.platform.LocalContext.current
     var entries by remember { mutableStateOf(db.all()) }
     var tab by remember { mutableIntStateOf(0) }
+    var librarySection by remember { mutableStateOf("Tasks") }
     var dark by remember { mutableStateOf(false) }
     var search by remember { mutableStateOf("") }
     var editing by remember { mutableStateOf<Entry?>(null) }
@@ -176,80 +178,100 @@ private fun KeepLifeRoot(db: KeepDb) {
     val refresh={ entries=db.all() }
     val requestNotification=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val export=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        if(uri!=null) try { context.contentResolver.openOutputStream(uri)?.use { it.write(db.exportJson().toByteArray()) }; info="Backup berhasil disimpan" } catch(e:Exception){info="Gagal backup: ${e.message}"} 
+        if(uri!=null) try { context.contentResolver.openOutputStream(uri)?.use { it.write(db.exportJson().toByteArray()) }; info="Backup berhasil disimpan" } catch(e:Exception){info="Gagal backup: \${e.message}"}
     }
     val import=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if(uri!=null) try { val raw=context.contentResolver.openInputStream(uri)?.bufferedReader()?.use{it.readText()} ?: ""; db.importJson(raw); refresh(); info="Restore berhasil" } catch(e:Exception){info="File backup tidak valid: ${e.message}"} 
+        if(uri!=null) try { val raw=context.contentResolver.openInputStream(uri)?.bufferedReader()?.use{it.readText()} ?: ""; db.importJson(raw); refresh(); info="Restore berhasil" } catch(e:Exception){info="File backup tidak valid: \${e.message}"}
     }
     val colors=if(dark) darkColorScheme(primary= androidx.compose.ui.graphics.Color(0xFFA7C9B6),surface= androidx.compose.ui.graphics.Color(0xFF171A18),background= androidx.compose.ui.graphics.Color(0xFF101311)) else lightColorScheme(primary= androidx.compose.ui.graphics.Color(0xFF416B56),surface= androidx.compose.ui.graphics.Color.White,background= androidx.compose.ui.graphics.Color(0xFFF7F8F6))
     MaterialTheme(colorScheme=colors) {
         Scaffold(
-            topBar={ TopAppBar(title={Column { Text("KeepLife",fontWeight=FontWeight.Bold); Text(tabs[tab],style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant) }},actions={
-                IconButton(onClick={dark=!dark}) { Icon(if(dark) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,"Tema") }
-                IconButton(onClick={export.launch("KeepLife-backup.json")}) { Icon(Icons.Outlined.FileDownload,"Backup") }
-                IconButton(onClick={import.launch(arrayOf("application/json","text/*"))}) { Icon(Icons.Outlined.FileUpload,"Restore") }
-            }) },
-            bottomBar={ NavigationBar { tabs.forEachIndexed { i,label ->
-                val icon=when(i){0->Icons.Outlined.Home;1->Icons.Outlined.CheckCircle;2->Icons.Outlined.CalendarMonth;3->Icons.Outlined.StickyNote2;4->Icons.Outlined.Repeat;else->Icons.Outlined.Book}
-                NavigationBarItem(selected=tab==i,onClick={tab=i},icon={Icon(icon,label)},label={Text(label)})
-            } } },
-            floatingActionButton={ FloatingActionButton(onClick={
-                addingKind=when(tab){1->"task";2->"important";3->"note";4->"habit";5->"journal";else->"task"}
-                editing=null; showEditor=true
-            }) { Icon(Icons.Outlined.Add,"Tambah") } }
+            topBar={ TopAppBar(title={Column { Text("KeepLife",fontWeight=FontWeight.Bold); Text(tabs[tab],style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant) }}) },
+            bottomBar={ NavigationBar {
+                tabs.forEachIndexed { i,label ->
+                    val icon=when(i){0->Icons.Outlined.Home;1->Icons.Outlined.Folder;else->Icons.Outlined.Settings}
+                    NavigationBarItem(selected=tab==i,onClick={tab=i},icon={Icon(icon,label)},label={Text(label)})
+                }
+            } },
+            floatingActionButton={
+                if(tab!=2) FloatingActionButton(onClick={
+                    addingKind=if(tab==0) "task" else when(librarySection) {
+                        "Tasks"->"task";"Notes"->"note";"Habits"->"habit";"Journal"->"journal"
+                        "Goals"->"goal";"Important Dates"->"important";"Brain Dump"->"inbox";else->"task"
+                    }
+                    editing=null;showEditor=true
+                }) { Icon(Icons.Outlined.Add,"Tambah") }
+            }
         ) { padding ->
             Column(Modifier.fillMaxSize().padding(padding)) {
-                OutlinedTextField(search,{search=it},Modifier.fillMaxWidth().padding(horizontal=16.dp, vertical=8.dp),placeholder={Text("Cari semua data...")},leadingIcon={Icon(Icons.Outlined.Search,null)},singleLine=true)
-                val filtered=entries.filter { e -> (search.isBlank() || (e.title+" "+e.body).contains(search,true)) && when(tab) {
-                    1->e.kind=="task"; 2->e.kind=="important" || (e.kind=="task" && e.due.isNotBlank())
-                    3->e.kind=="note" || e.kind=="inbox"; 4->e.kind=="habit"; 5->e.kind=="journal" || e.kind=="voice" || e.kind=="photo"; else->true
-                }}
-                if(search.isNotBlank()) EntryList(entries.filter { (it.title+" "+it.body).contains(search,true) },{editing=it;addingKind=it.kind;showEditor=true},{ e, done -> db.save(e.copy(done=done,due=if(e.kind=="habit" && done) today() else if(e.kind=="habit") "" else e.due)); refresh() },{ e -> cancelReminder(context,e); db.delete(e.id); refresh() })
-                else when(tab) {
-                    0 -> HomeScreen(entries, onOpen={tab=it}, onEdit={editing=it;addingKind=it.kind;showEditor=true}, onDelete={cancelReminder(context,it);db.delete(it.id);refresh()})
-                    1 -> EntryList(filtered,{editing=it;addingKind=it.kind;showEditor=true},{e,done->
-                        db.save(e.copy(done=done))
-                        if(done) cancelReminder(context,e) else if(e.reminder) scheduleReminder(context,e)
-                        if(done && e.repeat!="Tidak") {
-                            val next=e.copy(id=0,done=false,due=nextDate(e.due,e.repeat))
-                            val nextId=db.save(next)
-                            if(next.reminder) scheduleReminder(context,next.copy(id=nextId))
+                if(tab!=2) OutlinedTextField(search,{search=it},Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=8.dp),placeholder={Text("Cari semua data...")},leadingIcon={Icon(Icons.Outlined.Search,null)},singleLine=true)
+                val filtered=entries.filter { search.isBlank() || (it.title+" "+it.body).contains(search,true) }
+                when(tab) {
+                    0 -> {
+                        HomeScreen(entries,onOpen={tab=1;librarySection="Tasks"},onEdit={editing=it;addingKind=it.kind;showEditor=true},onDelete={cancelReminder(context,it);db.delete(it.id);refresh()})
+                        Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                            AssistChip(onClick={tab=1;librarySection="Goals"},label={Text("Target")},leadingIcon={Icon(Icons.Outlined.Flag,null)})
+                            AssistChip(onClick={tab=1;librarySection="Important Dates"},label={Text("Tanggal penting")},leadingIcon={Icon(Icons.Outlined.Event,null)})
+                            AssistChip(onClick={tab=1;librarySection="Brain Dump"},label={Text("Brain dump")},leadingIcon={Icon(Icons.Outlined.Lightbulb,null)})
                         }
-                        refresh()
-                    },{cancelReminder(context,it);db.delete(it.id);refresh()})
-                    2 -> {
-                        GlobalCalendarEvents()
-                        OutlinedTextField(calendarDate,{calendarDate=it},Modifier.fillMaxWidth().padding(horizontal=12.dp),label={Text("Tanggal acuan (YYYY-MM-DD)")},singleLine=true)
-                        Row(Modifier.fillMaxWidth().padding(horizontal=12.dp),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                            listOf("Hari","Minggu","Bulan").forEach { m->FilterChip(selected=calendarMode==m,onClick={calendarMode=m},label={Text(m)}) }
-                        }
-                        val dayEntries=filtered.filter { it.due.isNotBlank() && when(calendarMode) {
-                            "Hari"->it.due==calendarDate
-                            "Minggu"->weekContains(it.due,calendarDate)
-                            else->it.due.startsWith(calendarDate.take(7))
-                        }}
-                        EntryList(dayEntries,{editing=it;addingKind=it.kind;showEditor=true},{ e, done -> db.save(e.copy(done=done,due=if(e.kind=="habit" && done) today() else if(e.kind=="habit") "" else e.due)); refresh() },{ e -> cancelReminder(context,e); db.delete(e.id); refresh() })
                     }
-                    3 -> EntryList(filtered,{editing=it;addingKind=it.kind;showEditor=true},{ e, done -> db.save(e.copy(done=done)); refresh() },{ e -> db.delete(e.id); refresh() })
-                    4 -> EntryList(filtered,{editing=it;addingKind=it.kind;showEditor=true},{ e, done -> db.save(e.copy(done=done,due=if(done) today() else "")); refresh() },{ e -> db.delete(e.id); refresh() })
-                    5 -> JournalScreen(entries.filter { it.kind=="journal" || it.kind=="voice" || it.kind=="photo" }, onEdit={editing=it;addingKind=it.kind;showEditor=true}, onDelete={db.delete(it.id);refresh()}, onSaveMedia={kind,title,path->db.save(Entry(kind=kind,title=title,body=path,due=today()));refresh()})
-                }
-                if(tab==0) Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                    AssistChip(onClick={addingKind="goal";showEditor=true},label={Text("Target")},leadingIcon={Icon(Icons.Outlined.Flag,null)})
-                    AssistChip(onClick={addingKind="important";showEditor=true},label={Text("Tanggal penting")},leadingIcon={Icon(Icons.Outlined.Event,null)})
-                    AssistChip(onClick={addingKind="inbox";showEditor=true},label={Text("Brain dump")},leadingIcon={Icon(Icons.Outlined.Lightbulb,null)})
+                    1 -> {
+                        val sections=listOf("Tasks","Calendar","Notes","Habits","Journal","Goals","Important Dates","Brain Dump")
+                        Column(Modifier.fillMaxSize()) {
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal=10.dp,vertical=4.dp),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                                sections.forEach { section -> FilterChip(selected=librarySection==section,onClick={librarySection=section},label={Text(section)}) }
+                            }
+                            when(librarySection) {
+                                "Calendar" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                                    GlobalCalendarEvents()
+                                    OutlinedTextField(calendarDate,{calendarDate=it},Modifier.fillMaxWidth().padding(horizontal=12.dp),label={Text("Tanggal acuan (YYYY-MM-DD)")},singleLine=true)
+                                    Row(Modifier.fillMaxWidth().padding(horizontal=12.dp),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                                        listOf("Hari","Minggu","Bulan").forEach { m->FilterChip(selected=calendarMode==m,onClick={calendarMode=m},label={Text(m)}) }
+                                    }
+                                    val dayEntries=filtered.filter { it.due.isNotBlank() && when(calendarMode) {"Hari"->it.due==calendarDate;"Minggu"->weekContains(it.due,calendarDate);else->it.due.startsWith(calendarDate.take(7))} }
+                                    EntryList(dayEntries,{editing=it;addingKind=it.kind;showEditor=true},{e,done->db.save(e.copy(done=done));refresh()},{e->cancelReminder(context,e);db.delete(e.id);refresh()})
+                                }
+                                "Journal" -> JournalScreen(entries.filter { it.kind=="journal" || it.kind=="voice" || it.kind=="photo" },onEdit={editing=it;addingKind=it.kind;showEditor=true},onDelete={db.delete(it.id);refresh()},onSaveMedia={kind,title,path->db.save(Entry(kind=kind,title=title,body=path,due=today()));refresh()})
+                                else -> {
+                                    val kind=when(librarySection) {"Tasks"->"task";"Notes"->"note";"Habits"->"habit";"Goals"->"goal";"Important Dates"->"important";else->"inbox"}
+                                    val selected=filtered.filter { it.kind==kind }
+                                    EntryList(selected,{editing=it;addingKind=it.kind;showEditor=true},{e,done->
+                                        db.save(e.copy(done=done,due=if(e.kind=="habit" && done) today() else if(e.kind=="habit") "" else e.due))
+                                        if(e.kind=="task") {
+                                            if(done) cancelReminder(context,e) else if(e.reminder) scheduleReminder(context,e)
+                                            if(done && e.repeat!="Tidak") { val next=e.copy(id=0,done=false,due=nextDate(e.due,e.repeat));val nextId=db.save(next);if(next.reminder) scheduleReminder(context,next.copy(id=nextId)) }
+                                        }
+                                        refresh()
+                                    },{e->cancelReminder(context,e);db.delete(e.id);refresh()})
+                                }
+                            }
+                        }
+                    }
+                    else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                        Text("Preferensi aplikasi",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+                        ListItem(headlineContent={Text("Tema gelap")},supportingContent={Text("Gunakan tampilan gelap")},trailingContent={Switch(checked=dark,onCheckedChange={dark=it})})
+                        HorizontalDivider()
+                        Text("Data & cadangan",fontWeight=FontWeight.SemiBold)
+                        OutlinedButton(onClick={export.launch("KeepLife-backup.json")},modifier=Modifier.fillMaxWidth()) { Icon(Icons.Outlined.FileDownload,null);Spacer(Modifier.width(8.dp));Text("Backup data") }
+                        OutlinedButton(onClick={import.launch(arrayOf("application/json","text/*"))},modifier=Modifier.fillMaxWidth()) { Icon(Icons.Outlined.FileUpload,null);Spacer(Modifier.width(8.dp));Text("Restore data") }
+                        HorizontalDivider()
+                        Text("Notifikasi dan alarm",fontWeight=FontWeight.SemiBold)
+                        Text("Pengingat tugas memakai notifikasi Android. Pastikan izin notifikasi dan alarm diizinkan melalui pengaturan perangkat.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        HorizontalDivider()
+                        Text("KeepLife · versi 0.1.0",fontWeight=FontWeight.SemiBold)
+                        Text("Produktivitas pribadi, tersimpan secara lokal.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
         }
         if(showEditor) EntryEditor(editing,addingKind,{showEditor=false;editing=null},{e->
-            val id=db.save(e); val saved=e.copy(id=id); if(saved.reminder) {
+            val id=db.save(e);val saved=e.copy(id=id)
+            if(saved.reminder) {
                 if(Build.VERSION.SDK_INT>=33 && ContextCompat.checkSelfPermission(context,Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED) requestNotification.launch(Manifest.permission.POST_NOTIFICATIONS)
-                if(Build.VERSION.SDK_INT>=31 && !context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()) {
-                    context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,Uri.parse("package:${context.packageName}")))
-                }
+                if(Build.VERSION.SDK_INT>=31 && !context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()) context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,Uri.parse("package:\${context.packageName}")))
                 scheduleReminder(context,saved)
             } else cancelReminder(context,saved)
-            refresh(); showEditor=false; editing=null
+            refresh();showEditor=false;editing=null
         })
         if(info.isNotBlank()) AlertDialog(onDismissRequest={info=""},confirmButton={TextButton(onClick={info=""}){Text("OK")}},text={Text(info)})
     }
@@ -278,7 +300,7 @@ private fun HomeScreen(entries: List<Entry>, onOpen:(Int)->Unit, onEdit:(Entry)-
         Text("Tugas berikutnya",fontWeight=FontWeight.SemiBold)
         entries.filter{it.kind=="task" && !it.done}.take(4).forEach { e->ListItem(headlineContent={Text(e.title)},supportingContent={Text(if(e.due.isBlank()) "Tanpa tenggat" else e.due)},modifier=Modifier.fillMaxWidth(),trailingContent={IconButton(onClick={onEdit(e)}){Icon(Icons.Outlined.Edit,"Edit")}}) }
         entries.filter{it.kind=="goal" || it.kind=="important"}.take(4).forEach { e -> ListItem(headlineContent={Text(e.title)},supportingContent={Text(if(e.due.isBlank()) { if(e.kind=="goal") "Target" else "Tanggal penting" } else e.due)},leadingContent={Icon(if(e.kind=="goal") Icons.Outlined.Flag else Icons.Outlined.Event,null)},modifier=Modifier.fillMaxWidth(),trailingContent={Row { IconButton(onClick={onEdit(e)}){Icon(Icons.Outlined.Edit,"Edit")}; IconButton(onClick={onDelete(e)}){Icon(Icons.Outlined.DeleteOutline,"Hapus")} }}) }
-        TextButton(onClick={onOpen(1)}){Text("Lihat semua tugas")}
+        TextButton(onClick={onOpen(1)}){Text("Buka Library · Tasks")}
     }
 }
 
