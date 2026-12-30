@@ -18,6 +18,10 @@ import android.media.MediaRecorder
 import android.media.MediaPlayer
 import android.graphics.BitmapFactory
 import java.io.File
+import java.io.ByteArrayOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import android.provider.Settings
@@ -99,6 +103,78 @@ private class KeepDb(context: Context) : SQLiteOpenHelper(context, "keeplife.db"
     }
 }
 
+
+private fun createMediaBackup(context: Context, db: KeepDb, output: java.io.OutputStream) {
+    ZipOutputStream(output).use { zip ->
+        val backup = JSONObject(db.exportJson())
+        val entries = backup.getJSONArray("entries")
+        for (index in 0 until entries.length()) {
+            val item = entries.getJSONObject(index)
+            val kind = item.optString("kind")
+            val path = item.optString("body")
+            if (kind == "voice" || kind == "photo") {
+                val file = File(path)
+                if (file.isFile) {
+                    val safeName = file.name.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                    val archivePath = "media/${index}_${safeName}"
+                    zip.putNextEntry(ZipEntry(archivePath))
+                    file.inputStream().use { it.copyTo(zip) }
+                    zip.closeEntry()
+                    item.put("mediaEntry", archivePath)
+                }
+            }
+        }
+        zip.putNextEntry(ZipEntry("database.json"))
+        zip.write(backup.toString(2).toByteArray(Charsets.UTF_8))
+        zip.closeEntry()
+    }
+}
+
+private fun restoreMediaBackup(context: Context, db: KeepDb, input: java.io.InputStream) {
+    val archived = HashMap<String, ByteArray>()
+    var totalBytes = 0L
+    ZipInputStream(input).use { zip ->
+        while (true) {
+            val entry = zip.nextEntry ?: break
+            if (!entry.isDirectory) {
+                if (entry.name != "database.json" && !entry.name.startsWith("media/")) {
+                    throw IllegalArgumentException("Isi backup tidak dikenal")
+                }
+                val buffer = ByteArrayOutputStream()
+                val chunk = ByteArray(8192)
+                while (true) {
+                    val count = zip.read(chunk)
+                    if (count < 0) break
+                    totalBytes += count
+                    if (totalBytes > 100L * 1024L * 1024L) throw IllegalArgumentException("Ukuran backup melebihi 100 MB")
+                    buffer.write(chunk, 0, count)
+                }
+                archived[entry.name] = buffer.toByteArray()
+            }
+            zip.closeEntry()
+        }
+    }
+    val databaseBytes = archived["database.json"] ?: throw IllegalArgumentException("database.json tidak ditemukan")
+    val backup = JSONObject(databaseBytes.toString(Charsets.UTF_8))
+    val entries = backup.getJSONArray("entries")
+    val mediaDir = File(context.filesDir, "media_restore").apply { if (!exists() && !mkdirs()) throw IllegalStateException("Tidak dapat membuat folder media") }
+    for (index in 0 until entries.length()) {
+        val item = entries.getJSONObject(index)
+        val mediaEntry = item.optString("mediaEntry")
+        if (mediaEntry.isNotBlank()) {
+            if (!mediaEntry.startsWith("media/")) throw IllegalArgumentException("Referensi media tidak valid")
+            val bytes = archived[mediaEntry] ?: throw IllegalArgumentException("File media tidak lengkap: $mediaEntry")
+            val originalName = mediaEntry.substringAfterLast('/').substringAfter('_')
+                .replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "memo.bin" }
+            val destination = File(mediaDir, "${System.currentTimeMillis()}_${index}_${originalName}")
+            destination.outputStream().use { it.write(bytes) }
+            item.put("body", destination.absolutePath)
+        }
+        item.remove("mediaEntry")
+    }
+    db.importJson(backup.toString())
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -177,8 +253,8 @@ private fun KeepLifeRoot(db: KeepDb) {
     var info by remember { mutableStateOf("") }
     val refresh={ entries=db.all() }
     val requestNotification=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-    val export=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        if(uri!=null) try { context.contentResolver.openOutputStream(uri)?.use { it.write(db.exportJson().toByteArray()) }; info="Backup berhasil disimpan" } catch(e:Exception){info="Gagal backup: ${e.message}"}
+    val export=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if(uri!=null) try { context.contentResolver.openOutputStream(uri)?.use { createMediaBackup(context,db,it) }; info="Backup data dan media berhasil disimpan" } catch(e:Exception){info="Gagal backup: ${e.message}"}
     }
     val import=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if(uri!=null) try { val raw=context.contentResolver.openInputStream(uri)?.bufferedReader()?.use{it.readText()} ?: ""; db.importJson(raw); refresh(); info="Restore berhasil" } catch(e:Exception){info="File backup tidak valid: \${e.message}"}
@@ -247,8 +323,8 @@ private fun KeepLifeRoot(db: KeepDb) {
                         ListItem(headlineContent={Text("Tema gelap")},supportingContent={Text("Gunakan tampilan gelap")},trailingContent={Switch(checked=dark,onCheckedChange={dark=it})})
                         HorizontalDivider()
                         Text("Data & cadangan",fontWeight=FontWeight.SemiBold)
-                        OutlinedButton(onClick={export.launch("KeepLife-backup.json")},modifier=Modifier.fillMaxWidth()) { Icon(Icons.Outlined.FileDownload,null);Spacer(Modifier.width(8.dp));Text("Backup data") }
-                        OutlinedButton(onClick={import.launch(arrayOf("application/json","text/*"))},modifier=Modifier.fillMaxWidth()) { Icon(Icons.Outlined.FileUpload,null);Spacer(Modifier.width(8.dp));Text("Restore data") }
+                        OutlinedButton(onClick={export.launch("KeepLife-backup.zip")},modifier=Modifier.fillMaxWidth()) { Icon(Icons.Outlined.FileDownload,null);Spacer(Modifier.width(8.dp));Text("Backup data + media (ZIP)") }
+                        OutlinedButton(onClick={import.launch(arrayOf("application/zip","application/octet-stream"))},modifier=Modifier.fillMaxWidth()) { Icon(Icons.Outlined.FileUpload,null);Spacer(Modifier.width(8.dp));Text("Restore data + media (ZIP)") }
                         HorizontalDivider()
                         Text("Notifikasi dan alarm",fontWeight=FontWeight.SemiBold)
                         Text("Pengingat tugas memakai notifikasi Android. Pastikan izin notifikasi dan alarm diizinkan melalui pengaturan perangkat.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
