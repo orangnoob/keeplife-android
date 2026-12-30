@@ -7,9 +7,9 @@ This roadmap tracks the work required for a stable Android release. Features are
 ### v0.2.0 — Feature Completion
 - [x] ZIP backup/restore foundation for database, photos, and voice recordings
 - [x] Preserve compatibility with legacy JSON backups
-- [ ] Verify ZIP restore validation and media integrity
-- [ ] Reminder scheduling, recurrence, timezone, and reboot reliability
-- [ ] Habit history, streaks, and statistics
+- [ ] Verify ZIP restore validation, transactional safety, and media integrity on device
+- [x] Initial reminder scheduling, recurrence, snooze/dismiss, reboot, and timezone rescheduling implementation (device/permission QA pending)
+- [x] Habit completion history persisted in SQLite; backup/restore includes history; daily/weekly/monthly frequency options; streak and 30-day completion summary (period-based streak/statistics QA pending)
 - [ ] Visual month calendar and date picker
 - [ ] Input and file validation
 
