@@ -749,8 +749,21 @@ private fun HomeScreen(entries: List<Entry>, onOpen:(Int)->Unit, onEdit:(Entry)-
 }
 
 @Composable
+private fun EmptyState(title:String, message:String) {
+    Box(Modifier.fillMaxWidth().padding(20.dp),contentAlignment=Alignment.Center) {
+        Card(shape=RoundedCornerShape(18.dp),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceVariant)) {
+            Column(Modifier.fillMaxWidth().padding(horizontal=20.dp,vertical=24.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                Icon(Icons.Outlined.Inbox,null,tint=MaterialTheme.colorScheme.primary,modifier=Modifier.size(30.dp))
+                Text(title,style=MaterialTheme.typography.titleSmall,fontWeight=FontWeight.SemiBold)
+                Text(message,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
 private fun EntryList(entries: List<Entry>, onEdit:(Entry)->Unit, onToggle:(Entry,Boolean)->Unit, onDelete:(Entry)->Unit) {
-    if(entries.isEmpty()) Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) { Text("Belum ada data. Tekan + untuk menambahkan.",color=MaterialTheme.colorScheme.onSurfaceVariant) }
+    if(entries.isEmpty()) EmptyState("Belum ada data","Tekan + untuk menambahkan item.")
     else LazyColumn(contentPadding=PaddingValues(horizontal=12.dp,vertical=4.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
         items(entries,key={it.id}) { e->
             Card(shape=RoundedCornerShape(17.dp),modifier=Modifier.fillMaxWidth()) {
@@ -898,7 +911,7 @@ private fun HabitScreen(habits:List<Entry>,db:KeepDb,onEdit:(Entry)->Unit,onDele
     var refreshKey by remember { mutableIntStateOf(0) }
     val allLogs=remember(habits,refreshKey) { habits.associate { it.id to db.habitDates(it.id).toSet() } }
     val todayDate=today()
-    if(habits.isEmpty()) Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) { Text("Belum ada habit. Tekan + untuk membuat kebiasaan.") }
+    if(habits.isEmpty()) EmptyState("Belum ada kebiasaan","Tekan + untuk membuat habit pertama.")
     else LazyColumn(contentPadding=PaddingValues(12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
         items(habits,key={it.id}) { habit ->
             val dates=allLogs[habit.id].orEmpty()
@@ -1208,7 +1221,7 @@ private fun JournalScreen(entries:List<Entry>,onEdit:(Entry)->Unit,onDelete:(Ent
         }
         OutlinedButton(onClick={pickPhoto.launch("image/*")},modifier=Modifier.fillMaxWidth().padding(12.dp)) { Icon(Icons.Outlined.AddAPhoto,null);Spacer(Modifier.width(6.dp));Text("Tambah Photo Memo") }
         if(recording) Text("Sedang merekam…",color=MaterialTheme.colorScheme.error,modifier=Modifier.padding(horizontal=16.dp))
-        if(entries.isEmpty()) Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){Text("Belum ada jurnal atau memo.")}
+        if(entries.isEmpty()) EmptyState("Belum ada jurnal atau memo","Buat catatan harian, rekam suara, atau tambahkan foto.")
         else LazyColumn(contentPadding=PaddingValues(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
             items(entries,key={it.id}) { e ->
                 Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) {
