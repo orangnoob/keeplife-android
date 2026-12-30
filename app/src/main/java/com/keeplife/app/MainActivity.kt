@@ -33,6 +33,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.Modifier
@@ -561,9 +563,9 @@ private fun CalendarMonthView(
         }
         if(mode=="Bulan") {
             Row(verticalAlignment=Alignment.CenterVertically,modifier=Modifier.fillMaxWidth()) {
-                IconButton(onClick={val c=Calendar.getInstance().apply{time=selected;add(Calendar.MONTH,-1)};onDateSelected(parser.format(c.time))}) { Icon(Icons.Outlined.ChevronLeft,"Bulan sebelumnya") }
+                IconButton(onClick={val c=Calendar.getInstance().apply{time=selected;set(Calendar.DAY_OF_MONTH,1);add(Calendar.MONTH,-1)};onDateSelected(parser.format(c.time))}) { Icon(Icons.Outlined.ChevronLeft,"Bulan sebelumnya") }
                 Text(monthTitle.replaceFirstChar { it.uppercase() },Modifier.weight(1f),fontWeight=FontWeight.SemiBold)
-                IconButton(onClick={val c=Calendar.getInstance().apply{time=selected;add(Calendar.MONTH,1)};onDateSelected(parser.format(c.time))}) { Icon(Icons.Outlined.ChevronRight,"Bulan berikutnya") }
+                IconButton(onClick={val c=Calendar.getInstance().apply{time=selected;set(Calendar.DAY_OF_MONTH,1);add(Calendar.MONTH,1)};onDateSelected(parser.format(c.time))}) { Icon(Icons.Outlined.ChevronRight,"Bulan berikutnya") }
             }
             Row(Modifier.fillMaxWidth()) {
                 listOf("Min","Sen","Sel","Rab","Kam","Jum","Sab").forEach { Text(it,Modifier.weight(1f),style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant) }
