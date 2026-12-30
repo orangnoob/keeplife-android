@@ -771,6 +771,21 @@ private fun HabitScreen(habits:List<Entry>,db:KeepDb,onEdit:(Entry)->Unit,onDele
                     }
                     LinearProgressIndicator(progress=successRate,modifier=Modifier.fillMaxWidth())
                     if(habit.repeat=="Mingguan") Text("Target minggu ini: $weeklyDone/${habit.priority.coerceIn(1,7)} hari")
+                    val lastSeven=recent.take(7).asReversed()
+                    Text("Grafik aktivitas 7 hari",style=MaterialTheme.typography.labelMedium)
+                    Row(Modifier.fillMaxWidth().height(76.dp),horizontalArrangement=Arrangement.spacedBy(5.dp),verticalAlignment=Alignment.Bottom) {
+                        lastSeven.forEach { date ->
+                            val marked=date in dates
+                            Column(Modifier.weight(1f).fillMaxHeight(),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Bottom) {
+                                Surface(
+                                    modifier=Modifier.fillMaxWidth(0.58f).height(if(marked) 48.dp else 7.dp),
+                                    shape=RoundedCornerShape(topStart=4.dp,topEnd=4.dp),
+                                    color=if(marked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
+                                ) {}
+                                Text(date.substring(8,10),style=MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
                     Text("Riwayat 30 hari",style=MaterialTheme.typography.labelMedium)
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(3.dp)) {
                         recent.asReversed().forEach { date ->
