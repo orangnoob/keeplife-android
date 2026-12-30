@@ -325,7 +325,16 @@ class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val id=intent.getIntExtra("id",0).toLong()
         val entry=KeepDb(context).all().firstOrNull { it.id==id } ?: return
-        if(entry.done || !entry.reminder) return
+        if(!entry.reminder) return
+        if(entry.done) {
+            if(entry.kind=="habit" && entry.repeat!="Tidak") {
+                val baseDate=if(entry.due.isBlank() || entry.due<today()) today() else entry.due
+                val next=entry.copy(done=false,due=nextDate(baseDate,entry.repeat))
+                KeepDb(context).save(next)
+                scheduleReminder(context,next)
+            }
+            return
+        }
         val snoozeIntent=PendingIntent.getBroadcast(context,id.toInt(),Intent(context,SnoozeReceiver::class.java).putExtra("id",id.toInt()),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val dismissIntent=PendingIntent.getBroadcast(context,id.toInt()+100000,Intent(context,DismissReminderReceiver::class.java).putExtra("id",id.toInt()),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val notification=NotificationCompat.Builder(context,reminderChannelId(context))
