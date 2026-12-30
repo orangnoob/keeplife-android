@@ -64,6 +64,11 @@ private data class Entry(
     val repeat: String = "Tidak", val reminder: Boolean = false, val reminderTime: String = "09:00"
 )
 
+private fun isValidDate(value:String):Boolean = try {
+    val f=SimpleDateFormat("yyyy-MM-dd",Locale.US).apply { isLenient=false }
+    f.parse(value)?.let { f.format(it)==value }==true
+} catch(_:Exception){false}
+
 private data class HabitLog(val habitId: Long, val date: String)
 
 private class KeepDb(context: Context) : SQLiteOpenHelper(context, "keeplife.db", null, 3) {
@@ -376,8 +381,10 @@ private fun KeepLifeRoot(db: KeepDb) {
                                 else -> {
                                     val kind=when(librarySection) {"Tasks"->"task";"Notes"->"note";"Habits"->"habit";"Goals"->"goal";"Important Dates"->"important";else->"inbox"}
                                     val selected=filtered.filter { it.kind==kind }
-                                    EntryList(selected,{editing=it;addingKind=it.kind;showEditor=true},{e,done->
-                                        db.save(e.copy(done=done,due=if(e.kind=="habit" && done) today() else if(e.kind=="habit") "" else e.due))
+                                    if(kind=="habit") {
+                                        HabitScreen(selected,db,{editing=it;addingKind=it.kind;showEditor=true},{e->db.delete(e.id);refresh()},{refresh()})
+                                    } else EntryList(selected,{editing=it;addingKind=it.kind;showEditor=true},{e,done->
+                                        db.save(e.copy(done=done,due=e.due))
                                         if(e.kind=="task") {
                                             if(done) cancelReminder(context,e) else if(e.reminder) scheduleReminder(context,e)
                                             if(done && e.repeat!="Tidak") { val next=e.copy(id=0,done=false,due=nextDate(e.due,e.repeat));val nextId=db.save(next);if(next.reminder) scheduleReminder(context,next.copy(id=nextId)) }
