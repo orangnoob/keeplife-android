@@ -485,6 +485,72 @@ private fun EntryList(entries: List<Entry>, onEdit:(Entry)->Unit, onToggle:(Entr
     }
 }
 
+@Composable
+private fun HabitScreen(habits:List<Entry>,db:KeepDb,onEdit:(Entry)->Unit,onDelete:(Entry)->Unit,onChanged:()->Unit) {
+    var refreshKey by remember { mutableIntStateOf(0) }
+    val allLogs=remember(habits,refreshKey) { habits.associate { it.id to db.habitDates(it.id).toSet() } }
+    val todayDate=today()
+    if(habits.isEmpty()) Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) { Text("Belum ada habit. Tekan + untuk membuat kebiasaan.") }
+    else LazyColumn(contentPadding=PaddingValues(12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+        items(habits,key={it.id}) { habit ->
+            val dates=allLogs[habit.id].orEmpty()
+            val doneToday=todayDate in dates
+            val recent=(0..29).map { offset -> Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR,-offset) }.let { SimpleDateFormat("yyyy-MM-dd",Locale.US).format(it.time) } }
+            val completedRecent=recent.count { it in dates }
+            val streak=run {
+                var count=0
+                val cursor=Calendar.getInstance()
+                if(!doneToday) cursor.add(Calendar.DAY_OF_YEAR,-1)
+                while(SimpleDateFormat("yyyy-MM-dd",Locale.US).format(cursor.time) in dates && count<3650) { count++;cursor.add(Calendar.DAY_OF_YEAR,-1) }
+                count
+            }
+            val bestStreak=run {
+                var best=0;var current=0;var previous:Date?=null
+                dates.sorted().forEach { date ->
+                    val currentDate=SimpleDateFormat("yyyy-MM-dd",Locale.US).parse(date)!!
+                    val prior=previous
+                    if(prior!=null && currentDate.time-prior.time==86400000L) current++ else current=1
+                    if(current>best) best=current
+                    previous=currentDate
+                }
+                best
+            }
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(habit.title,fontWeight=FontWeight.SemiBold)
+                            Text("${habit.repeat} · ${dates.size} kali selesai",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Checkbox(checked=doneToday,onCheckedChange={ checked -> db.setHabitDone(habit.id,todayDate,checked);refreshKey++;onChanged() })
+                        IconButton(onClick={onEdit(habit)}) { Icon(Icons.Outlined.Edit,"Edit habit") }
+                        IconButton(onClick={onDelete(habit)}) { Icon(Icons.Outlined.DeleteOutline,"Hapus habit") }
+                    }
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+                        Text("Streak: $streak hari",style=MaterialTheme.typography.bodySmall)
+                        Text("Terbaik: $bestStreak hari",style=MaterialTheme.typography.bodySmall)
+                        Text("30 hari: $completedRecent/30",style=MaterialTheme.typography.bodySmall)
+                    }
+                    LinearProgressIndicator(progress=completedRecent/30f,modifier=Modifier.fillMaxWidth())
+                    Text("Riwayat 30 hari",style=MaterialTheme.typography.labelMedium)
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(3.dp)) {
+                        recent.asReversed().forEach { date ->
+                            val marked=date in dates
+                            Surface(shape=RoundedCornerShape(4.dp),color=if(marked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,modifier=Modifier.weight(1f).height(19.dp)) {}
+                        }
+                    }
+                    dates.sortedDescending().take(5).forEach { date ->
+                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                            Text(date,Modifier.weight(1f),style=MaterialTheme.typography.bodySmall)
+                            TextButton(onClick={db.setHabitDone(habit.id,date,false);refreshKey++;onChanged()}) { Text("Hapus riwayat") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun EntryEditor(existing: Entry?, kind: String, onCancel:()->Unit, onSave:(Entry)->Unit) {
