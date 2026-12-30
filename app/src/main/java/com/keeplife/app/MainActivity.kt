@@ -18,6 +18,8 @@ import android.os.Bundle
 import android.net.Uri
 import android.media.MediaRecorder
 import android.media.MediaPlayer
+import android.media.RingtoneManager
+import android.media.AudioAttributes
 import android.graphics.BitmapFactory
 import java.io.File
 import java.io.ByteArrayOutputStream
@@ -291,11 +293,20 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         KeepDb(this).all().filter { it.reminder && !it.done }.forEach { scheduleReminder(this,it) }
     }
-    private fun createChannel() {
-        if (Build.VERSION.SDK_INT >= 26) {
-            val manager=getSystemService(NotificationManager::class.java)
-            manager.createNotificationChannel(NotificationChannel("keeplife_reminders","Pengingat KeepLife",NotificationManager.IMPORTANCE_DEFAULT))
-        }
+    private fun createChannel() { createReminderNotificationChannel(this) }
+}
+
+private fun reminderChannelId(context: Context): String {
+    val sound=context.getSharedPreferences("keeplife_settings",Context.MODE_PRIVATE).getString("notification_sound","") ?: ""
+    return "keeplife_reminders_${sound.hashCode()}"
+}
+private fun createReminderNotificationChannel(context: Context) {
+    if(Build.VERSION.SDK_INT>=26) {
+        val manager=context.getSystemService(NotificationManager::class.java)
+        val sound=context.getSharedPreferences("keeplife_settings",Context.MODE_PRIVATE).getString("notification_sound","") ?: ""
+        val channel=NotificationChannel(reminderChannelId(context),"Pengingat KeepLife",NotificationManager.IMPORTANCE_DEFAULT)
+        if(sound.isNotBlank()) channel.setSound(Uri.parse(sound),AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+        manager.createNotificationChannel(channel)
     }
 }
 
@@ -314,7 +325,7 @@ class ReminderReceiver : BroadcastReceiver() {
         if(entry.done || !entry.reminder) return
         val snoozeIntent=PendingIntent.getBroadcast(context,id.toInt(),Intent(context,SnoozeReceiver::class.java).putExtra("id",id.toInt()),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val dismissIntent=PendingIntent.getBroadcast(context,id.toInt()+100000,Intent(context,DismissReminderReceiver::class.java).putExtra("id",id.toInt()),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val notification=NotificationCompat.Builder(context,"keeplife_reminders")
+        val notification=NotificationCompat.Builder(context,reminderChannelId(context))
             .setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("KeepLife")
             .setContentText(entry.title).setPriority(NotificationCompat.PRIORITY_HIGH).setAutoCancel(true)
             .addAction(android.R.drawable.ic_lock_idle_alarm,"Tunda 10 menit",snoozeIntent)
@@ -391,6 +402,14 @@ private fun KeepLifeRoot(db: KeepDb) {
     var pendingDelete by remember { mutableStateOf<Entry?>(null) }
     val refresh={ entries=db.all() }
     val requestNotification=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    val soundPicker=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if(result.resultCode==ComponentActivity.RESULT_OK) {
+            val picked=result.data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+            context.getSharedPreferences("keeplife_settings",Context.MODE_PRIVATE).edit().putString("notification_sound",picked?.toString().orEmpty()).apply()
+            createReminderNotificationChannel(context)
+            info="Suara notifikasi berhasil diperbarui"
+        }
+    }
     val export=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if(uri!=null) try {
             val stream=context.contentResolver.openOutputStream(uri) ?: throw IllegalStateException("File tujuan tidak dapat dibuka")
@@ -491,7 +510,14 @@ private fun KeepLifeRoot(db: KeepDb) {
                         OutlinedButton(onClick={import.launch(arrayOf("application/zip","application/json","text/*"))},modifier=Modifier.fillMaxWidth()) { Icon(Icons.Outlined.FileUpload,null);Spacer(Modifier.width(8.dp));Text("Restore data + media (ZIP)") }
                         HorizontalDivider()
                         Text("Notifikasi dan alarm",fontWeight=FontWeight.SemiBold)
-                        Text("Pengingat tugas memakai notifikasi Android. Pastikan izin notifikasi dan alarm diizinkan melalui pengaturan perangkat.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Pilih suara untuk semua pengingat KeepLife.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        OutlinedButton(onClick={
+                            val current=context.getSharedPreferences("keeplife_settings",Context.MODE_PRIVATE).getString("notification_sound","")
+                            val intent=Intent(RingtoneManager.ACTION_RINGTONE_PICKER).putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE,RingtoneManager.TYPE_NOTIFICATION).putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE,"Pilih suara pengingat").putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT,true).putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT,true)
+                            if(current.isNotBlank()) intent.putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI,Uri.parse(current))
+                            soundPicker.launch(intent)
+                        },modifier=Modifier.fillMaxWidth()) { Icon(Icons.Outlined.NotificationsActive,null);Spacer(Modifier.width(8.dp));Text("Pilih suara notifikasi") }
+                        Text("Pastikan izin notifikasi dan alarm diizinkan melalui pengaturan perangkat.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                         HorizontalDivider()
                         Text("KeepLife · versi 0.1.0",fontWeight=FontWeight.SemiBold)
                         Text("Produktivitas pribadi, tersimpan secara lokal.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
