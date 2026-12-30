@@ -11,6 +11,8 @@ This roadmap tracks the work required for a stable Android release. Features are
 - [x] Stage restored media and remove newly written files if database import fails; validate imported records before replacing database content
 - [ ] Verify ZIP restore validation, transactional safety, backup size/date display, and media integrity on device
 - [x] Initial reminder scheduling, recurrence, snooze/dismiss, reboot, and timezone rescheduling implementation (device/permission QA pending)
+- [x] Add user-selectable notification sound using Android ringtone picker and versioned notification channels
+- [ ] Add Habit-specific reminder scheduling and verify recurrence, snooze, notification permissions, and exact-alarm behavior on devices
 - [x] Habit completion history persisted in SQLite; backup/restore includes history; daily/weekly/monthly frequency options; streak and 30-day completion summary (period-based streak/statistics QA pending)
 - [x] Initial visual month calendar, month navigation, date picker, agenda indicators, day/week views, and category filters (build/device QA pending)
 - [x] Validate imported entry kinds, titles, dates, reminder times, recurrence values, and habit-log dates before database replacement
