@@ -39,6 +39,7 @@ This roadmap tracks the work required for a stable Android release. Features are
 - [ ] Standardize spacing, typography, colors, and component shapes across feature screens
 - [x] Add reusable LoadingState and ErrorState components; apply them to national-holiday loading, failure, and empty results
 - [ ] Extend consistent empty, loading, and error states across all feature screens
+- [x] Cache national holiday data locally by country and year; display cached results and last-sync time when offline
 - [x] Align calendar weekday labels with the device locale's first day of week
 - [ ] Accessibility and small-screen layout review
 - [ ] Performance profiling and navigation smoothness
