@@ -382,18 +382,34 @@ private fun cancelReminder(context: Context, entry: Entry) {
     context.getSystemService(AlarmManager::class.java).cancel(pending)
 }
 private fun scheduleReminder(context: Context, entry: Entry) {
+    if(entry.id==0L) return
+    // Replace any previously scheduled alarm, including when the new reminder
+    // is disabled, invalid, or already in the past.
+    cancelReminder(context,entry)
     if(!entry.reminder || entry.due.isBlank()) return
     try {
-        val parts=entry.due.split("-")
-        if(parts.size!=3) return
-        val cal=Calendar.getInstance().apply { set(parts[0].toInt(),parts[1].toInt()-1,parts[2].toInt(),entry.reminderTime.substringBefore(":").toInt(),entry.reminderTime.substringAfter(":").toInt(),0); set(Calendar.MILLISECOND,0) }
+        val dateParts=entry.due.split("-")
+        val timeParts=entry.reminderTime.split(":")
+        if(dateParts.size!=3 || timeParts.size!=2) return
+        val year=dateParts[0].toIntOrNull() ?: return
+        val month=dateParts[1].toIntOrNull() ?: return
+        val day=dateParts[2].toIntOrNull() ?: return
+        val hour=timeParts[0].toIntOrNull() ?: return
+        val minute=timeParts[1].toIntOrNull() ?: return
+        if(!isValidDate(entry.due) || month !in 1..12 || day !in 1..31 || hour !in 0..23 || minute !in 0..59) return
+        val cal=Calendar.getInstance().apply {
+            clear()
+            set(year,month-1,day,hour,minute,0)
+        }
         if(cal.timeInMillis <= System.currentTimeMillis()) return
         val intent=Intent(context,ReminderReceiver::class.java).putExtra("title",entry.title).putExtra("id",entry.id.toInt())
         val pending=PendingIntent.getBroadcast(context,entry.id.toInt(),intent,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val alarm=context.getSystemService(AlarmManager::class.java)
         if(Build.VERSION.SDK_INT >= 31 && alarm.canScheduleExactAlarms()) alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,cal.timeInMillis,pending)
         else alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,cal.timeInMillis,pending)
-    } catch (_: Exception) {}
+    } catch (_: Exception) {
+        cancelReminder(context,entry)
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
