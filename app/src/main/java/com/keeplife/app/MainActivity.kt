@@ -1191,6 +1191,28 @@ private fun fetchAvailableCountries(callback:(List<String>)->Unit) {
     }.start()
 }
 
+private fun readHolidayCache(context:Context,country:String,year:Int):Pair<List<GlobalHoliday>,Long?> {
+    return try {
+        val raw=context.getSharedPreferences("keeplife_holidays",Context.MODE_PRIVATE).getString("${country}_${year}",null) ?: return emptyList<GlobalHoliday>() to null
+        val root=JSONObject(raw)
+        val array=root.getJSONArray("holidays")
+        val data=(0 until array.length()).map { i ->
+            val item=array.getJSONObject(i)
+            GlobalHoliday(item.optString("date"),item.optString("localName"),item.optString("name"),item.optString("countryCode",country))
+        }
+        data to root.optLong("savedAt").takeIf { it>0L }
+    } catch(_:Exception) { emptyList<GlobalHoliday>() to null }
+}
+
+private fun saveHolidayCache(context:Context,country:String,year:Int,holidays:List<GlobalHoliday>) {
+    val array=JSONArray()
+    holidays.forEach { item ->
+        array.put(JSONObject().put("date",item.date).put("localName",item.localName).put("name",item.name).put("countryCode",item.countryCode))
+    }
+    val payload=JSONObject().put("savedAt",System.currentTimeMillis()).put("holidays",array)
+    context.getSharedPreferences("keeplife_holidays",Context.MODE_PRIVATE).edit().putString("${country}_${year}",payload.toString()).apply()
+}
+
 private fun fetchGlobalHolidays(country:String, year:Int, callback:(List<GlobalHoliday>,String?)->Unit) {
     Thread {
         var connection: HttpURLConnection? = null
@@ -1207,16 +1229,41 @@ private fun fetchGlobalHolidays(country:String, year:Int, callback:(List<GlobalH
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun GlobalCalendarEvents() {
+    val context=androidx.compose.ui.platform.LocalContext.current
     var country by remember { mutableStateOf("ID") }
     var countryOptions by remember { mutableStateOf(holidayCountries) }
     var expanded by remember { mutableStateOf(false) }
     var holidays by remember { mutableStateOf<List<GlobalHoliday>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var lastSynced by remember { mutableStateOf<Long?>(null) }
     val year=Calendar.getInstance().get(Calendar.YEAR)
-    fun sync() { loading=true;error=null;fetchGlobalHolidays(country,year) { data,err->holidays=data;error=err;loading=false } }
+    fun sync() {
+        loading=true
+        error=null
+        fetchGlobalHolidays(country,year) { data,err ->
+            if(err==null) {
+                holidays=data
+                lastSynced=System.currentTimeMillis()
+                saveHolidayCache(context,country,year,data)
+            } else {
+                error=err
+                if(holidays.isEmpty()) {
+                    val cached=readHolidayCache(context,country,year)
+                    holidays=cached.first
+                    lastSynced=cached.second
+                }
+            }
+            loading=false
+        }
+    }
     LaunchedEffect(Unit) { fetchAvailableCountries { if(it.isNotEmpty()) countryOptions=it } }
-    LaunchedEffect(country,year) { sync() }
+    LaunchedEffect(country,year) {
+        val cached=readHolidayCache(context,country,year)
+        holidays=cached.first
+        lastSynced=cached.second
+        sync()
+    }
     Column(Modifier.fillMaxWidth().padding(12.dp)) {
         Text("Kalender global · $year",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
         Text("Hari libur nasional berdasarkan negara.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1227,8 +1274,12 @@ private fun GlobalCalendarEvents() {
         Row(verticalAlignment=Alignment.CenterVertically) {
             Button(onClick={sync()},enabled=!loading) { Icon(Icons.Outlined.Sync,null);Spacer(Modifier.width(5.dp));Text("Sinkronkan") }
         }
-        if(loading) LoadingState("Memuat hari libur nasional…")
+        if(loading && holidays.isEmpty()) LoadingState("Memuat hari libur nasional…")
         if(error!=null && holidays.isEmpty()) ErrorState("Gagal memuat hari libur: ${error}") { sync() }
+        if(holidays.isNotEmpty() && lastSynced!=null) {
+            val label=SimpleDateFormat("dd MMM yyyy, HH:mm",Locale("id","ID")).format(Date(lastSynced!!))
+            Text(if(error!=null) "Mode offline · data tersimpan $label" else "Terakhir diperbarui $label",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         holidays.forEach { h -> ListItem(headlineContent={Text(h.localName.ifBlank{h.name})},supportingContent={Text("${h.date} · ${h.name}")},leadingContent={Icon(Icons.Outlined.Public,null)});HorizontalDivider() }
         if(!loading && error==null && holidays.isEmpty()) EmptyState("Data hari libur tidak ditemukan","Coba pilih negara lain atau sinkronkan kembali.")
     }
