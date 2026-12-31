@@ -762,6 +762,45 @@ private fun EmptyState(title:String, message:String) {
 }
 
 @Composable
+private fun LoadingState(message:String) {
+    Card(
+        modifier=Modifier.fillMaxWidth().padding(vertical=8.dp),
+        shape=RoundedCornerShape(16.dp),
+        colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceVariant)
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(16.dp),
+            verticalAlignment=Alignment.CenterVertically,
+            horizontalArrangement=Arrangement.spacedBy(12.dp)
+        ) {
+            CircularProgressIndicator(Modifier.size(22.dp),strokeWidth=2.dp)
+            Text(message,style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun ErrorState(message:String,onRetry:()->Unit) {
+    Card(
+        modifier=Modifier.fillMaxWidth().padding(vertical=8.dp),
+        shape=RoundedCornerShape(16.dp),
+        colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.errorContainer)
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement=Arrangement.spacedBy(8.dp)
+        ) {
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Outlined.ErrorOutline,null,tint=MaterialTheme.colorScheme.onErrorContainer)
+                Text("Terjadi kesalahan",fontWeight=FontWeight.SemiBold,color=MaterialTheme.colorScheme.onErrorContainer)
+            }
+            Text(message,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onErrorContainer)
+            TextButton(onClick=onRetry) { Text("Coba lagi") }
+        }
+    }
+}
+
+@Composable
 private fun EntryList(entries: List<Entry>, onEdit:(Entry)->Unit, onToggle:(Entry,Boolean)->Unit, onDelete:(Entry)->Unit) {
     if(entries.isEmpty()) EmptyState("Belum ada data","Tekan + untuk menambahkan item.")
     else LazyColumn(contentPadding=PaddingValues(horizontal=12.dp,vertical=4.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
@@ -1187,11 +1226,11 @@ private fun GlobalCalendarEvents() {
         }
         Row(verticalAlignment=Alignment.CenterVertically) {
             Button(onClick={sync()},enabled=!loading) { Icon(Icons.Outlined.Sync,null);Spacer(Modifier.width(5.dp));Text("Sinkronkan") }
-            if(loading) { Spacer(Modifier.width(10.dp));CircularProgressIndicator(Modifier.size(20.dp),strokeWidth=2.dp) }
         }
-        error?.let { Text("Gagal sinkron: $it",color=MaterialTheme.colorScheme.error) }
+        if(loading) LoadingState("Memuat hari libur nasional…")
+        if(error!=null && holidays.isEmpty()) ErrorState("Gagal memuat hari libur: ${error}") { sync() }
         holidays.forEach { h -> ListItem(headlineContent={Text(h.localName.ifBlank{h.name})},supportingContent={Text("${h.date} · ${h.name}")},leadingContent={Icon(Icons.Outlined.Public,null)});HorizontalDivider() }
-        if(!loading && error==null && holidays.isEmpty()) Text("Tidak ada data hari libur ditemukan.")
+        if(!loading && error==null && holidays.isEmpty()) EmptyState("Data hari libur tidak ditemukan","Coba pilih negara lain atau sinkronkan kembali.")
     }
 }
 
