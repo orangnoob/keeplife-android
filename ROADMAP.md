@@ -1,5 +1,13 @@
 # KeepLife Roadmap to v1.0.0
 
+## Current development and versioning
+- Development build version: `0.3.0-dev`.
+- Release builds derive `versionName` and release tag from the same `vX.Y.Z` Git tag; branch/PR/manual builds produce preview artifacts only.
+- CI assigns an increasing `versionCode` from the monotonically increasing GitHub Actions workflow run number.
+- Settings displays the generated Android `BuildConfig.VERSION_NAME`, avoiding a separately hardcoded label.
+- GitHub Release publication remains tag-triggered. The next APK release is intentionally deferred until the implementation is ready; no new release tag is created by this change.
+- Current preview APK signing still uses the debug key. Production signing remains a separate P0.8 task.
+
 This roadmap tracks the work required for a stable Android release. Features are not considered complete until implementation, automated build, and device testing are complete.
 
 ## Release milestones
