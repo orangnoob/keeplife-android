@@ -11,9 +11,9 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = providers.gradleProperty("VERSION_CODE").orElse("1").get().toInt()
-        versionName = providers.gradleProperty("VERSION_NAME").orElse("0.1.0").get()
+        versionName = providers.gradleProperty("VERSION_NAME").orElse("0.3.0-dev").get()
     }
-    buildFeatures { compose = true }
+    buildFeatures {\n        compose = true\n        buildConfig = true\n    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
