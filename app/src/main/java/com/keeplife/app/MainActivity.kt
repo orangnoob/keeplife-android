@@ -607,7 +607,7 @@ private fun KeepLifeRoot(db: KeepDb) {
                         Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(20.dp)) {
                             Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
                                 Text("KeepLife",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
-                                Text("Versi 0.2.0",style=MaterialTheme.typography.bodyMedium)
+                                Text("Versi ${BuildConfig.VERSION_NAME}",style=MaterialTheme.typography.bodyMedium)
                                 Text("Produktivitas pribadi dengan penyimpanan lokal.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
