@@ -29,7 +29,8 @@ This roadmap tracks the work required for a stable Android release. Features are
 - [x] Implement Library category navigation cards with icons, item counts, and selected-category state
 - [ ] Extract reusable visual components and refine category navigation behavior
 - [ ] Standardize spacing, typography, colors, and component shapes across feature screens
-- [ ] Add consistent empty, loading, and error states
+- [x] Add reusable LoadingState and ErrorState components; apply them to national-holiday loading, failure, and empty results
+- [ ] Extend consistent empty, loading, and error states across all feature screens
 - [x] Align calendar weekday labels with the device locale's first day of week
 - [ ] Accessibility and small-screen layout review
 - [ ] Performance profiling and navigation smoothness
