@@ -39,30 +39,37 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Set app version
+      - name: Resolve app version
         shell: bash
         run: |
-          VERSION_NAME="0.2.0"
-          VERSION_CODE=$((GITHUB_RUN_NUMBER + 1))
-          echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
-          echo "VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
-
-          if [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$GITHUB_REF" = "refs/heads/main" ]; then
-            echo "APK_NAME=KeepLife-$VERSION_NAME.apk" >> "$GITHUB_ENV"
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VERSION_NAME="${GITHUB_REF_NAME#v}"
+            if [[ ! "${VERSION_NAME}" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+              echo "Invalid release tag: ${GITHUB_REF_NAME}" >&2
+              exit 1
+            fi
+            APK_NAME="KeepLife-${VERSION_NAME}.apk"
           else
-            echo "APK_NAME=KeepLife-$VERSION_NAME-preview-$GITHUB_RUN_NUMBER.apk" >> "$GITHUB_ENV"
+            VERSION_NAME="0.3.0-dev"
+            APK_NAME="KeepLife-${VERSION_NAME}-preview-${GITHUB_RUN_NUMBER}.apk"
           fi
 
+          VERSION_CODE=$((GITHUB_RUN_NUMBER + 1))
+          echo "VERSION_NAME=${VERSION_NAME}" >> "${GITHUB_ENV}"
+          echo "VERSION_CODE=${VERSION_CODE}" >> "${GITHUB_ENV}"
+          echo "APK_NAME=${APK_NAME}" >> "${GITHUB_ENV}"
+          echo "Building KeepLife ${VERSION_NAME} (versionCode ${VERSION_CODE})"
+
       - name: Build release APK
-        run: gradle --no-daemon clean assembleRelease -PVERSION_NAME="$VERSION_NAME" -PVERSION_CODE="$VERSION_CODE"
+        run: gradle --no-daemon clean assembleRelease -PVERSION_NAME="${VERSION_NAME}" -PVERSION_CODE="${VERSION_CODE}"
 
       - name: Verify and name APK
         shell: bash
         run: |
           APK="app/build/outputs/apk/release/app-release.apk"
-          test -s "$APK"
-          cp "$APK" "$APK_NAME"
-          sha256sum "$APK_NAME"
+          test -s "${APK}"
+          cp "${APK}" "${APK_NAME}"
+          sha256sum "${APK_NAME}"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -72,13 +79,13 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      # Only a push to main may publish a stable GitHub Release.
-      # Pull requests and manual runs produce downloadable preview artifacts only.
+      # Only version tags publish a GitHub Release. Branch, PR, and manual builds
+      # remain downloadable workflow artifacts and do not create a release.
       - name: Publish versioned GitHub Release
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ env.VERSION_NAME }}
+          tag_name: ${{ github.ref_name }}
           target_commitish: ${{ github.sha }}
           name: KeepLife ${{ env.VERSION_NAME }}
           prerelease: false
