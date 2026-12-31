@@ -866,6 +866,42 @@ private fun habitStreakStats(dates:Set<String>,frequency:String,weeklyTarget:Int
     return current to best
 }
 
+private fun habitSuccessRate(dates:Set<String>,frequency:String,weeklyTarget:Int,todayDate:String):Float {
+    val parser=SimpleDateFormat("yyyy-MM-dd",Locale.US).apply { isLenient=false }
+    fun parsed(date:String):Calendar = Calendar.getInstance().apply {
+        time=parser.parse(date) ?: Date()
+        set(Calendar.HOUR_OF_DAY,0);set(Calendar.MINUTE,0);set(Calendar.SECOND,0);set(Calendar.MILLISECOND,0)
+    }
+    return when(frequency) {
+        "Mingguan" -> {
+            val target=weeklyTarget.coerceIn(1,7)
+            val current=parsed(todayDate).apply { set(Calendar.DAY_OF_WEEK,firstDayOfWeek) }
+            val successful=(0..3).count { offset ->
+                val start=(current.clone() as Calendar).apply { add(Calendar.WEEK_OF_YEAR,-offset) }
+                val end=(start.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR,7) }
+                dates.count { date -> val value=parsed(date); !value.before(start) && value.before(end) } >= target
+            }
+            successful/4f
+        }
+        "Bulanan" -> {
+            val current=parsed(todayDate).apply { set(Calendar.DAY_OF_MONTH,1) }
+            val successful=(0..11).count { offset ->
+                val month=(current.clone() as Calendar).apply { add(Calendar.MONTH,-offset) }
+                dates.any { date ->
+                    val value=parsed(date)
+                    value.get(Calendar.YEAR)==month.get(Calendar.YEAR) && value.get(Calendar.MONTH)==month.get(Calendar.MONTH)
+                }
+            }
+            successful/12f
+        }
+        else -> {
+            val recent=(0..29).map { offset -> parsed(todayDate).apply { add(Calendar.DAY_OF_YEAR,-offset) } }
+            val completed=recent.count { day -> dates.any { it==parser.format(day.time) } }
+            completed/30f
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CalendarMonthView(
@@ -967,8 +1003,8 @@ private fun HabitScreen(habits:List<Entry>,db:KeepDb,onEdit:(Entry)->Unit,onDele
             val streakStats=habitStreakStats(dates,habit.repeat,habit.priority)
             val streak=streakStats.first
             val bestStreak=streakStats.second
-            val expected=when(habit.repeat) { "Mingguan"->(habit.priority.coerceIn(1,7)*4); "Bulanan"->1; else->30 }
-            val successRate=(completedRecent.toFloat()/expected.coerceAtLeast(1)).coerceIn(0f,1f)
+            val successRate=habitSuccessRate(dates,habit.repeat,habit.priority,todayDate).coerceIn(0f,1f)
+            val successLabel=when(habit.repeat) { "Mingguan"->"4 minggu"; "Bulanan"->"12 bulan"; else->"30 hari" }
             val initialMonth=Calendar.getInstance()
             var displayedYear by remember(habit.id) { mutableIntStateOf(initialMonth.get(Calendar.YEAR)) }
             var displayedMonth by remember(habit.id) { mutableIntStateOf(initialMonth.get(Calendar.MONTH)) }
@@ -991,7 +1027,7 @@ private fun HabitScreen(habits:List<Entry>,db:KeepDb,onEdit:(Entry)->Unit,onDele
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
                         Text("Streak: $streak periode",style=MaterialTheme.typography.bodySmall)
                         Text("Terbaik: $bestStreak periode",style=MaterialTheme.typography.bodySmall)
-                        Text("30 hari: ${String.format(Locale.US,"%.0f%%",successRate*100)}",style=MaterialTheme.typography.bodySmall)
+                        Text("$successLabel: ${String.format(Locale.US,"%.0f%%",successRate*100)}",style=MaterialTheme.typography.bodySmall)
                     }
                     LinearProgressIndicator(progress=successRate,modifier=Modifier.fillMaxWidth())
                     if(habit.repeat=="Mingguan") Text("Target minggu ini: $weeklyDone/${habit.priority.coerceIn(1,7)} hari")
