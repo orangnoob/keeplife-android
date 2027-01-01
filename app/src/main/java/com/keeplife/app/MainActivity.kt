@@ -358,7 +358,8 @@ class SnoozeReceiver : BroadcastReceiver() {
         val id=intent.getIntExtra("id",0)
         if(id==0) return
         val alarmIntent=Intent(context,ReminderReceiver::class.java).putExtra("id",id)
-        val pending=PendingIntent.getBroadcast(context,id,alarmIntent,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        // Keep snooze separate from the regular recurring alarm PendingIntent.
+        val pending=PendingIntent.getBroadcast(context,id+2000000,alarmIntent,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val trigger=System.currentTimeMillis()+10*60*1000L
         val alarm=context.getSystemService(AlarmManager::class.java)
         if(Build.VERSION.SDK_INT>=31 && alarm.canScheduleExactAlarms()) alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,trigger,pending)
@@ -378,8 +379,12 @@ private fun today(): String = SimpleDateFormat("yyyy-MM-dd",Locale.US).format(Da
 private fun cancelReminder(context: Context, entry: Entry) {
     if(entry.id==0L) return
     val intent=Intent(context,ReminderReceiver::class.java)
+    val alarm=context.getSystemService(AlarmManager::class.java)
     val pending=PendingIntent.getBroadcast(context,entry.id.toInt(),intent,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-    context.getSystemService(AlarmManager::class.java).cancel(pending)
+    alarm.cancel(pending)
+    val snoozeIntent=Intent(context,ReminderReceiver::class.java).putExtra("id",entry.id.toInt())
+    val snooze=PendingIntent.getBroadcast(context,entry.id.toInt()+2000000,snoozeIntent,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    alarm.cancel(snooze)
 }
 private fun scheduleReminder(context: Context, entry: Entry) {
     if(entry.id==0L) return
