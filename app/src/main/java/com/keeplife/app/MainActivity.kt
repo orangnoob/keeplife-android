@@ -543,13 +543,11 @@ private fun KeepLifeRoot(db: KeepDb) {
                                         onEdit={editing=it;addingKind=it.kind;showEditor=true},
                                         onToggle={e,done->
                                             db.save(e.copy(done=done))
-                                            if(e.kind=="task") {
-                                                if(done) cancelReminder(context,e) else if(e.reminder) scheduleReminder(context,e)
-                                                if(done && e.repeat!="Tidak") {
-                                                    val next=e.copy(id=0,done=false,due=nextDate(e.due,e.repeat))
-                                                    val nextId=db.save(next)
-                                                    if(next.reminder) scheduleReminder(context,next.copy(id=nextId))
-                                                }
+                                            if(done) cancelReminder(context,e) else if(e.reminder) scheduleReminder(context,e)
+                                            if(e.kind=="task" && done && e.repeat!="Tidak") {
+                                                val next=e.copy(id=0,done=false,due=nextDate(e.due,e.repeat))
+                                                val nextId=db.save(next)
+                                                if(next.reminder) scheduleReminder(context,next.copy(id=nextId))
                                             }
                                             refresh()
                                         },
@@ -562,13 +560,11 @@ private fun KeepLifeRoot(db: KeepDb) {
                                     val kind=when(librarySection) {"Tasks"->"task";"Notes"->"note";"Habits"->"habit";"Goals"->"goal";"Important Dates"->"important";else->"inbox"}
                                     val selected=filtered.filter { it.kind==kind }
                                     if(kind=="habit") {
-                                        HabitScreen(selected,db,{editing=it;addingKind=it.kind;showEditor=true},{e->db.delete(e.id);refresh()},{refresh()})
+                                        HabitScreen(selected,db,{editing=it;addingKind=it.kind;showEditor=true},{e->cancelReminder(context,e);db.delete(e.id);refresh()},{refresh()})
                                     } else EntryList(selected,{editing=it;addingKind=it.kind;showEditor=true},{e,done->
                                         db.save(e.copy(done=done,due=e.due))
-                                        if(e.kind=="task") {
-                                            if(done) cancelReminder(context,e) else if(e.reminder) scheduleReminder(context,e)
-                                            if(done && e.repeat!="Tidak") { val next=e.copy(id=0,done=false,due=nextDate(e.due,e.repeat));val nextId=db.save(next);if(next.reminder) scheduleReminder(context,next.copy(id=nextId)) }
-                                        }
+                                        if(done) cancelReminder(context,e) else if(e.reminder) scheduleReminder(context,e)
+                                        if(e.kind=="task" && done && e.repeat!="Tidak") { val next=e.copy(id=0,done=false,due=nextDate(e.due,e.repeat));val nextId=db.save(next);if(next.reminder) scheduleReminder(context,next.copy(id=nextId)) }
                                         refresh()
                                     },{e->cancelReminder(context,e);db.delete(e.id);refresh()})
                                 }
